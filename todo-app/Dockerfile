@@ -1,5 +1,5 @@
 # Build from the repository root (single Go module):
-#   docker build -f todo-app/Dockerfile -t todo-app:1.2 .
+#   docker build -f todo-app/Dockerfile -t todo-app:1.4 .
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod ./

@@ -3,12 +3,12 @@
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-default
 LOG_TAG  ?= 1.3
-TODO_TAG ?= 1.2
+TODO_TAG ?= 1.4
 TODO_PORT ?= 3000
 
 .PHONY: cluster cluster-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-delete \
-	todo-run todo-build todo-import todo-deploy todo-logs todo-delete
+	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -49,17 +49,19 @@ todo-run:           ## run locally
 todo-build:         ## build image (context = repo root)
 	docker build -f todo-app/Dockerfile -t todo-app:$(TODO_TAG) .
 
-todo-import: todo-build   ## load local image into k3d nodes (no registry needed)
+todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
-# Non-":latest" tag => imagePullPolicy defaults to IfNotPresent, so the imported image is used.
-todo-deploy: todo-import  ## imperative deployment (exercise 1.2)
-	kubectl create deployment todo-app-dep --image=todo-app:$(TODO_TAG) --dry-run=client -o yaml | kubectl apply -f -
-	kubectl set env deployment/todo-app-dep PORT=$(TODO_PORT)
+todo-deploy: todo-import  ## declarative deployment (exercise 1.4)
+	kubectl apply -f todo-app/manifests/deployment.yaml
+	kubectl rollout status deployment/todo-app-dep
+
+todo-restart:
+	kubectl rollout restart deployment/todo-app-dep
 	kubectl rollout status deployment/todo-app-dep
 
 todo-logs:
 	kubectl logs -f deployment/todo-app-dep
 
 todo-delete:
-	kubectl delete deployment todo-app-dep --ignore-not-found
+	kubectl delete -f todo-app/manifests/deployment.yaml --ignore-not-found
