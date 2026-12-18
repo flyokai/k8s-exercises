@@ -1,6 +1,10 @@
 # DevOps with Kubernetes 2026 — exercises (Go)
 
-Single Go module at the repo root; each app lives in its own directory.
+Single Go module at the repo root; each app lives in its own directory with a
+`Dockerfile` (build context = repo root) and a `manifests/` folder.
+
+Images are built locally and loaded into k3d with `k3d image import` (no
+registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNotPresent`.
 
 ## Exercises
 
@@ -8,6 +12,7 @@ Single Go module at the repo root; each app lives in its own directory.
 |---|---|---|
 | 1.1 Getting started | [log-output](log-output) | `1.1` |
 | 1.2 The project, step 1 | [todo-app](todo-app) | `1.2` |
+| 1.3 Declarative approach | [log-output/manifests](log-output/manifests) | `1.3` |
 
 ## log-output
 
@@ -18,19 +23,10 @@ Generates a random UUID on startup and prints it with a timestamp every 5 second
 ```
 
 ```sh
-make log-run                  # local: go run
 make cluster                  # k3d cluster with 2 agents (if missing)
-make log-deploy               # build image, k3d image import, kubectl create deployment
+make log-deploy               # build image, k3d image import, kubectl apply -f log-output/manifests
+make log-restart              # rollout restart
 make log-logs                 # follow logs
-```
-
-Equivalent manual steps:
-
-```sh
-docker build -f log-output/Dockerfile -t log-output:1.1 .
-k3d image import log-output:1.1
-kubectl create deployment log-output-dep --image=log-output:1.1
-kubectl logs -f deployment/log-output-dep
 ```
 
 ## todo-app

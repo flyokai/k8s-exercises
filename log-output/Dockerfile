@@ -1,5 +1,5 @@
 # Build from the repository root (single Go module):
-#   docker build -f log-output/Dockerfile -t log-output:1.1 .
+#   docker build -f log-output/Dockerfile -t log-output:1.3 .
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod ./

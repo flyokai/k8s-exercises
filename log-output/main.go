@@ -1,5 +1,5 @@
 // Command log-output generates a random string on startup and prints it with a
-// timestamp every 5 seconds (DevOps with Kubernetes, exercise 1.1).
+// timestamp every 5 seconds (DevOps with Kubernetes, exercises 1.1 / 1.3).
 package main
 
 import (
