@@ -15,6 +15,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.3 Declarative approach | [log-output/manifests](log-output/manifests) | `1.3` |
 | 1.4 The project, step 2 | [todo-app/manifests](todo-app/manifests) | `1.4` |
 | 1.5 The project, step 3 | [todo-app](todo-app) | `1.5` |
+| 1.6 The project, step 4 | [todo-app/manifests/service.yaml](todo-app/manifests/service.yaml) | `1.6` |
 
 ## log-output
 
@@ -42,6 +43,20 @@ make todo-run                 # local: go run
 make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
 make todo-logs                # -> Server started in port 3000
 make todo-forward             # kubectl port-forward, then open http://localhost:3000
+make todo-open                # curl via NodePort: http://localhost:8083
+```
+
+### NodePort access (1.6)
+
+`todo-app-svc` is a `NodePort` Service: port `1234` inside the cluster,
+`targetPort` `3000` on the pod, `nodePort` `30080` on every node. The k3d load
+balancer maps host port `8083` to `30080` (8081/8082 are used by another local
+cluster), so the app is at http://localhost:8083.
+
+`make cluster` creates new clusters with this mapping. To add it to an existing cluster:
+
+```sh
+k3d cluster edit k3s-exercise --port-add 8083:30080@loadbalancer
 ```
 
 Equivalent manual steps:
@@ -49,7 +64,7 @@ Equivalent manual steps:
 ```sh
 docker build -f todo-app/Dockerfile -t todo-app:1.5 .
 k3d image import todo-app:1.5
-kubectl apply -f todo-app/manifests/deployment.yaml
+kubectl apply -f todo-app/manifests/
 kubectl logs -f deployment/todo-app-dep
 kubectl port-forward deployment/todo-app-dep 3000:3000
 ```

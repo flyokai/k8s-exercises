@@ -6,14 +6,18 @@ LOG_TAG  ?= 1.3
 TODO_TAG ?= 1.5
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
+# Host port -> NodePort 30080 (todo-app-svc), through the k3d load balancer.
+# 8081/8082 are taken by another local k3d cluster.
+NODEPORT_HOST ?= 8083
 
 .PHONY: cluster cluster-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-delete \
-	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-delete
+	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
-	k3d cluster get $(CLUSTER) >/dev/null 2>&1 || k3d cluster create $(CLUSTER) -a 2
+	k3d cluster get $(CLUSTER) >/dev/null 2>&1 || k3d cluster create $(CLUSTER) -a 2 \
+		-p $(NODEPORT_HOST):30080@loadbalancer
 	kubectl config use-context k3d-$(CLUSTER)
 
 cluster-delete:
@@ -53,8 +57,8 @@ todo-build:         ## build image (context = repo root)
 todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
-todo-deploy: todo-import  ## declarative deployment (exercises 1.4, 1.5)
-	$(KUBECTL) apply -f todo-app/manifests/deployment.yaml
+todo-deploy: todo-import  ## deployment + NodePort service (exercises 1.4-1.6)
+	$(KUBECTL) apply -f todo-app/manifests/
 	$(KUBECTL) rollout status deployment/todo-app-dep
 
 todo-restart:
@@ -67,5 +71,8 @@ todo-logs:
 todo-forward:       ## port-forward localhost:$(TODO_PORT) -> pod port 3000 (exercise 1.5)
 	$(KUBECTL) port-forward deployment/todo-app-dep $(TODO_PORT):3000
 
+todo-open:          ## curl the app through the NodePort (exercise 1.6)
+	curl -s http://localhost:$(NODEPORT_HOST)/
+
 todo-delete:
-	$(KUBECTL) delete -f todo-app/manifests/deployment.yaml --ignore-not-found
+	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
