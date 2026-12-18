@@ -14,6 +14,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.2 The project, step 1 | [todo-app](todo-app) | `1.2` |
 | 1.3 Declarative approach | [log-output/manifests](log-output/manifests) | `1.3` |
 | 1.4 The project, step 2 | [todo-app/manifests](todo-app/manifests) | `1.4` |
+| 1.5 The project, step 3 | [todo-app](todo-app) | `1.5` |
 
 ## log-output
 
@@ -33,19 +34,22 @@ make log-logs                 # follow logs
 ## todo-app
 
 Web server; port chosen with the `PORT` env var (default `3000`, set to `3000` in
-the manifest). Logs `Server started in port NNNN` on start.
+the manifest). Logs `Server started in port NNNN` on start. `GET /` returns a
+small HTML page.
 
 ```sh
 make todo-run                 # local: go run
 make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
 make todo-logs                # -> Server started in port 3000
+make todo-forward             # kubectl port-forward, then open http://localhost:3000
 ```
 
 Equivalent manual steps:
 
 ```sh
-docker build -f todo-app/Dockerfile -t todo-app:1.4 .
-k3d image import todo-app:1.4
+docker build -f todo-app/Dockerfile -t todo-app:1.5 .
+k3d image import todo-app:1.5
 kubectl apply -f todo-app/manifests/deployment.yaml
 kubectl logs -f deployment/todo-app-dep
+kubectl port-forward deployment/todo-app-dep 3000:3000
 ```

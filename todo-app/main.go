@@ -15,6 +15,19 @@ import (
 
 const defaultPort = "3000"
 
+const indexHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Todo App</title>
+</head>
+<body>
+  <h1>Todo App</h1>
+  <p>Hello from the DevOps with Kubernetes project!</p>
+</body>
+</html>
+`
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -22,8 +35,9 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "todo app")
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, indexHTML)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
