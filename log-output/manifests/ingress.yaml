@@ -14,3 +14,11 @@ spec:
                 name: log-output-svc
                 port:
                   number: 2345
+          # Shared with ping-pong (exercise 1.9). Longest matching path wins.
+          - path: /pingpong
+            pathType: Prefix
+            backend:
+              service:
+                name: ping-pong-svc
+                port:
+                  number: 2346

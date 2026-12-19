@@ -18,6 +18,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.6 The project, step 4 | [todo-app/manifests/service.yaml](todo-app/manifests/service.yaml) | `1.6` |
 | 1.7 External access with Ingress | [log-output](log-output) | `1.7` |
 | 1.8 The project, step 5 | [todo-app/manifests/ingress.yaml](todo-app/manifests/ingress.yaml) | `1.8` |
+| 1.9 More services | [ping-pong](ping-pong) | `1.9` |
 
 ## log-output
 
@@ -94,3 +95,32 @@ kubectl apply -f todo-app/manifests/
 kubectl logs -f deployment/todo-app-dep
 kubectl port-forward deployment/todo-app-dep 3000:3000
 ```
+
+## ping-pong
+
+`GET /pingpong` returns `pong N`, where `N` counts the requests answered so
+far, starting at `0`. The counter lives in memory and resets when the pod restarts.
+The port comes from the `PORT` env var (default `3000`).
+
+```sh
+make ping-run                 # local: go run, then curl http://localhost:3000/pingpong
+make ping-deploy              # build image, k3d image import, apply ping-pong/manifests + shared ingress
+make ping-open                # curl via the ingress: http://localhost:8084/pingpong
+```
+
+```
+$ curl http://localhost:8084/pingpong
+pong 0
+$ curl http://localhost:8084/pingpong
+pong 1
+```
+
+### Shared Ingress (1.9)
+
+`ping-pong-svc` is a `ClusterIP` Service (port `2346` → pod `3000`). It has no
+Ingress of its own: `log-output-ingress`
+([log-output/manifests/ingress.yaml](log-output/manifests/ingress.yaml)) routes
+`/pingpong` to it and everything else on the default host to log-output.
+Traefik picks the longest matching prefix. It forwards the path unchanged, so
+the app serves `/pingpong` itself.
+

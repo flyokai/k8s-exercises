@@ -4,6 +4,7 @@
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 1.7
 TODO_TAG ?= 1.5
+PING_TAG ?= 1.9
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Host port -> port 80 of the k3d load balancer (Traefik ingress controller).
@@ -14,7 +15,8 @@ TODO_HOST ?= todo.localhost
 
 .PHONY: cluster cluster-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
-	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-delete
+	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-delete \
+	ping-run ping-build ping-import ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -81,3 +83,31 @@ todo-open:          ## curl the app through the Traefik ingress (exercise 1.8)
 
 todo-delete:
 	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
+
+## ping-pong -------------------------------------------------------------
+ping-run:           ## run locally
+	go run ./ping-pong
+
+ping-build:         ## build image (context = repo root)
+	docker build -f ping-pong/Dockerfile -t ping-pong:$(PING_TAG) .
+
+ping-import: ping-build
+	k3d image import ping-pong:$(PING_TAG) -c $(CLUSTER)
+
+ping-deploy: ping-import  ## deployment + ClusterIP service (exercise 1.9); /pingpong lives in log-output-ingress
+	$(KUBECTL) apply -f ping-pong/manifests/
+	$(KUBECTL) apply -f log-output/manifests/ingress.yaml
+	$(KUBECTL) rollout status deployment/ping-pong-dep
+
+ping-restart:
+	$(KUBECTL) rollout restart deployment/ping-pong-dep
+	$(KUBECTL) rollout status deployment/ping-pong-dep
+
+ping-logs:
+	$(KUBECTL) logs -f deployment/ping-pong-dep
+
+ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
+	curl -s http://localhost:$(INGRESS_HOST)/pingpong
+
+ping-delete:
+	$(KUBECTL) delete -f ping-pong/manifests/ --ignore-not-found
