@@ -16,6 +16,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.4 The project, step 2 | [todo-app/manifests](todo-app/manifests) | `1.4` |
 | 1.5 The project, step 3 | [todo-app](todo-app) | `1.5` |
 | 1.6 The project, step 4 | [todo-app/manifests/service.yaml](todo-app/manifests/service.yaml) | `1.6` |
+| 1.7 External access with Ingress | [log-output](log-output) | `1.7` |
 
 ## log-output
 
@@ -30,6 +31,26 @@ make cluster                  # k3d cluster with 2 agents (if missing)
 make log-deploy               # build image, k3d image import, kubectl apply -f log-output/manifests
 make log-restart              # rollout restart
 make log-logs                 # follow logs
+make log-open                 # curl via the ingress: http://localhost:8084
+```
+
+### Ingress access (1.7)
+
+log-output also runs an HTTP server (`PORT`, default `3000`). `GET /` returns the
+current status, which is the latest timestamp and the random string:
+
+```
+$ curl http://localhost:8084/
+2026-12-19T04:37:02.713Z: 88ea64c3-ab1e-4d5e-9a75-9e932b13c93c
+```
+
+`log-output-svc` (ClusterIP, port `2345` → pod `3000`) is exposed by
+`log-output-ingress`, which uses k3s's built-in Traefik controller. The k3d load
+balancer maps host port `8084` to port `80` (Traefik). `make cluster` creates new
+clusters with this mapping. To add it to an existing cluster:
+
+```sh
+k3d cluster edit k3s-exercise --port-add 8084:80@loadbalancer
 ```
 
 ## todo-app
