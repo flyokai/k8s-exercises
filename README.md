@@ -19,10 +19,14 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.7 External access with Ingress | [log-output](log-output) | `1.7` |
 | 1.8 The project, step 5 | [todo-app/manifests/ingress.yaml](todo-app/manifests/ingress.yaml) | `1.8` |
 | 1.9 More services | [ping-pong](ping-pong) | `1.9` |
+| 1.10 Even more services | [log-output](log-output) | `1.10` |
 
 ## log-output
 
-Generates a random UUID on startup and prints it with a timestamp every 5 seconds:
+Since 1.10 log-output is one pod with two containers, built from
+[log-output/writer](log-output/writer) and [log-output/reader](log-output/reader).
+The writer generates a random UUID on startup and prints it with a timestamp
+every 5 seconds:
 
 ```
 2026-12-18T10:48:38.694Z: bfc6291f-734b-4c06-aa23-b28af2ba0888
@@ -30,16 +34,17 @@ Generates a random UUID on startup and prints it with a timestamp every 5 second
 
 ```sh
 make cluster                  # k3d cluster with 2 agents (if missing)
-make log-deploy               # build image, k3d image import, kubectl apply -f log-output/manifests
+make log-run                  # local: writer + reader sharing a temp file, http://localhost:3000
+make log-deploy               # build both images, k3d image import, kubectl apply -f log-output/manifests
 make log-restart              # rollout restart
-make log-logs                 # follow logs
+make log-logs                 # follow logs of both containers
 make log-open                 # curl via the ingress: http://localhost:8084
 ```
 
 ### Ingress access (1.7)
 
-log-output also runs an HTTP server (`PORT`, default `3000`). `GET /` returns the
-current status, which is the latest timestamp and the random string:
+`GET /` returns the current status, which is the latest timestamp and the
+random string. Since 1.10 the reader container serves it (`PORT`, default `3000`):
 
 ```
 $ curl http://localhost:8084/
@@ -54,6 +59,18 @@ clusters with this mapping. To add it to an existing cluster:
 ```sh
 k3d cluster edit k3s-exercise --port-add 8084:80@loadbalancer
 ```
+
+### Two containers, one pod (1.10)
+
+- **writer** writes each line to `FILE_PATH` (`/usr/src/app/files/log.txt`). It
+  writes a temp file and renames it over the old one, so the file always holds
+  the latest complete line.
+- **reader** returns that file at `GET /` on port `3000`, or `503` until the
+  first line is written. It mounts the volume read-only.
+- The two share an `emptyDir` volume mounted at `/usr/src/app/files`. The
+  volume lives as long as the pod, so a restart generates a new random string.
+
+The Service, Ingress and URL are unchanged: http://localhost:8084/.
 
 ## todo-app
 

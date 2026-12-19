@@ -2,7 +2,7 @@
 # Images are built locally and loaded into the k3d nodes (no registry); every
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
-LOG_TAG  ?= 1.7
+LOG_TAG  ?= 1.10
 TODO_TAG ?= 1.5
 PING_TAG ?= 1.9
 TODO_PORT ?= 3000
@@ -28,16 +28,21 @@ cluster-delete:
 	k3d cluster delete $(CLUSTER)
 
 ## log-output ------------------------------------------------------------
-log-run:            ## run locally
-	go run ./log-output
+log-run:            ## run writer + reader locally, sharing a temp file
+	@f=$$(mktemp -d)/log.txt; echo "file: $$f  reader: http://localhost:3000/"; \
+	trap 'kill 0' INT TERM EXIT; \
+	FILE_PATH=$$f go run ./log-output/writer & \
+	FILE_PATH=$$f PORT=3000 go run ./log-output/reader & \
+	wait
 
-log-build:          ## build image (context = repo root)
-	docker build -f log-output/Dockerfile -t log-output:$(LOG_TAG) .
+log-build:          ## build writer + reader images (context = repo root)
+	docker build -f log-output/writer/Dockerfile -t log-output-writer:$(LOG_TAG) .
+	docker build -f log-output/reader/Dockerfile -t log-output-reader:$(LOG_TAG) .
 
 log-import: log-build
-	k3d image import log-output:$(LOG_TAG) -c $(CLUSTER)
+	k3d image import log-output-writer:$(LOG_TAG) log-output-reader:$(LOG_TAG) -c $(CLUSTER)
 
-log-deploy: log-import  ## deployment + ClusterIP service + ingress (exercises 1.3, 1.7)
+log-deploy: log-import  ## two-container deployment + ClusterIP service + ingress (exercises 1.3, 1.7, 1.10)
 	$(KUBECTL) apply -f log-output/manifests/
 	$(KUBECTL) rollout status deployment/log-output-dep
 
@@ -45,8 +50,8 @@ log-restart:
 	$(KUBECTL) rollout restart deployment/log-output-dep
 	$(KUBECTL) rollout status deployment/log-output-dep
 
-log-logs:
-	$(KUBECTL) logs -f deployment/log-output-dep
+log-logs:           ## follow both containers' logs
+	$(KUBECTL) logs -f deployment/log-output-dep --all-containers --prefix
 
 log-open:           ## curl the status endpoint through the Traefik ingress (exercise 1.7)
 	curl -s http://localhost:$(INGRESS_HOST)/
