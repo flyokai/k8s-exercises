@@ -1,5 +1,5 @@
 # Build from the repository root (single Go module):
-#   docker build -f ping-pong/Dockerfile -t ping-pong:1.9 .
+#   docker build -f ping-pong/Dockerfile -t ping-pong:1.11 .
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod ./

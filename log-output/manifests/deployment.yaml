@@ -12,13 +12,15 @@ spec:
       labels:
         app: log-output
     spec:
-      # Shared by both containers; lives as long as the pod (exercise 1.10).
+      # Shared by both containers (1.10) and with ping-pong-dep (1.11). The claim
+      # lives in volumes/; the PV is pinned to one node, so this pod runs there.
       volumes:
         - name: shared-files
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: log-output-claim
       containers:
         - name: writer
-          image: log-output-writer:1.10
+          image: log-output-writer:1.11
           # Images are loaded into the k3d nodes with `k3d image import`, not pulled from a registry.
           imagePullPolicy: IfNotPresent
           env:
@@ -28,11 +30,13 @@ spec:
             - name: shared-files
               mountPath: /usr/src/app/files
         - name: reader
-          image: log-output-reader:1.10
+          image: log-output-reader:1.11
           imagePullPolicy: IfNotPresent
           env:
             - name: FILE_PATH
               value: /usr/src/app/files/log.txt
+            - name: PINGPONG_PATH
+              value: /usr/src/app/files/pingpong.txt
             - name: PORT
               value: "3000"
           ports:

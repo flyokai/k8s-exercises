@@ -20,6 +20,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.8 The project, step 5 | [todo-app/manifests/ingress.yaml](todo-app/manifests/ingress.yaml) | `1.8` |
 | 1.9 More services | [ping-pong](ping-pong) | `1.9` |
 | 1.10 Even more services | [log-output](log-output) | `1.10` |
+| 1.11 Persisting data | [volumes](volumes), [log-output](log-output), [ping-pong](ping-pong) | `1.11` |
 
 ## log-output
 
@@ -72,6 +73,37 @@ k3d cluster edit k3s-exercise --port-add 8084:80@loadbalancer
 
 The Service, Ingress and URL are unchanged: http://localhost:8084/.
 
+### Shared persistent volume (1.11)
+
+log-output and ping-pong share one PersistentVolume. `GET /` shows the latest
+log line and ping-pong's request count:
+
+```
+$ curl http://localhost:8084/
+2026-12-19T10:16:30.198Z: 490e41ec-007d-4f4a-a916-23108446b79a
+Ping / Pongs: 4
+```
+
+- [volumes/](volumes) holds the cluster-admin side, kept apart from the apps:
+  - `log-output-pv` is a `local` PV at `/tmp/kube/log-output` on node
+    `k3d-k3s-exercise-agent-0`, with storage class `manual` and reclaim policy `Retain`.
+  - `log-output-claim` binds to it by `volumeName`.
+- `log-output-dep` mounts the claim instead of the 1.10 `emptyDir`. Both of its
+  containers and `ping-pong-dep` mount it at `/usr/src/app/files`.
+- The PV is `ReadWriteOnce` and pinned to agent-0 by `nodeAffinity`, so the
+  scheduler puts both pods on that node. ReadWriteOnce limits the volume to one
+  node, not to one pod.
+- The reader shows `Ping / Pongs: 0` until ping-pong has written its file.
+
+```sh
+make volumes                  # mkdir + chmod 0777 the directory on agent-0, kubectl apply -f volumes/
+make volumes-delete           # remove PVC + PV; the files stay on the node
+```
+
+`make log-deploy` and `make ping-deploy` run `make volumes` first. The
+directory is world-writable because the apps run as distroless `nonroot`
+(uid 65532) and the directory belongs to root.
+
 ## todo-app
 
 Web server; port chosen with the `PORT` env var (default `3000`, set to `3000` in
@@ -116,11 +148,15 @@ kubectl port-forward deployment/todo-app-dep 3000:3000
 ## ping-pong
 
 `GET /pingpong` returns `pong N`, where `N` counts the requests answered so
-far, starting at `0`. The counter lives in memory and resets when the pod restarts.
-The port comes from the `PORT` env var (default `3000`).
+far, starting at `0`. The port comes from the `PORT` env var (default `3000`).
+
+Since 1.11 the total request count is written to `COUNTER_PATH`
+(`/usr/src/app/files/pingpong.txt`, on the shared volume) after every request
+and read back on startup, so the count survives pod restarts. log-output reads
+the same file.
 
 ```sh
-make ping-run                 # local: go run, then curl http://localhost:3000/pingpong
+make ping-run                 # local: port 3001, counter in .files/pingpong.txt (log-run reads it)
 make ping-deploy              # build image, k3d image import, apply ping-pong/manifests + shared ingress
 make ping-open                # curl via the ingress: http://localhost:8084/pingpong
 ```
