@@ -4,12 +4,16 @@
 // cached at IMAGE_PATH, on a persistent volume, and replaced after IMAGE_TTL
 // (default 10m). POST /shutdown stops the server so the container restart can be
 // tested; Kubernetes starts it again and the cached image is still there.
+//
+// Since exercise 1.13 the page has a todo input (at most 140 characters), a send
+// button that does not send yet, and a list of hardcoded todos.
 package main
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"errors"
+	"html/template"
 	"log"
 	"net/http"
 	"os"
@@ -25,8 +29,20 @@ const (
 	defaultImageTTL  = 10 * time.Minute
 )
 
+// maxTodoLen is the longest todo the input accepts.
+const maxTodoLen = 140
+
 //go:embed index.html
-var indexHTML []byte
+var files embed.FS
+
+var indexTmpl = template.Must(template.ParseFS(files, "index.html"))
+
+// todos are hardcoded until the app can store them.
+var todos = []string{
+	"Learn JavaScript",
+	"Learn React",
+	"Build a project",
+}
 
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -56,7 +72,13 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
+		data := struct {
+			Todos  []string
+			MaxLen int
+		}{todos, maxTodoLen}
+		if err := indexTmpl.Execute(w, data); err != nil {
+			log.Printf("render index: %v", err)
+		}
 	})
 	mux.Handle("GET /image", images)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

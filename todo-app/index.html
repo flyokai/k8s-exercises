@@ -7,12 +7,43 @@
   <style>
     body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
     img { display: block; max-width: 100%; height: auto; }
+    form { display: flex; gap: .5rem; margin-top: 1.5rem; }
+    form input { flex: 1; padding: .4rem; }
+    #remaining { color: #666; font-size: .85rem; }
     footer { margin-top: 2rem; color: #666; }
   </style>
 </head>
 <body>
   <h1>The project App</h1>
   <img src="/image" alt="Random picture from Lorem Picsum" width="1200" height="1200">
+
+  <form id="todo-form">
+    <input id="todo" name="todo" type="text" maxlength="{{.MaxLen}}" required
+           placeholder="New todo (max {{.MaxLen}} characters)" aria-describedby="remaining">
+    <button type="submit" id="send" disabled>Send</button>
+  </form>
+  <div id="remaining">{{.MaxLen}} characters left</div>
+
+  <ul>
+    {{- range .Todos}}
+    <li>{{.}}</li>
+    {{- end}}
+  </ul>
+
   <footer>DevOps with Kubernetes 2026</footer>
+
+  <script>
+    // Exercise 1.13: the form does not send anything yet.
+    const max = {{.MaxLen}};
+    const input = document.getElementById('todo');
+    const send = document.getElementById('send');
+    const remaining = document.getElementById('remaining');
+    input.addEventListener('input', () => {
+      const len = input.value.trim().length;
+      remaining.textContent = (max - input.value.length) + ' characters left';
+      send.disabled = len === 0 || input.value.length > max;
+    });
+    document.getElementById('todo-form').addEventListener('submit', (e) => e.preventDefault());
+  </script>
 </body>
 </html>

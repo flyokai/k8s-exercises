@@ -22,6 +22,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.10 Even more services | [log-output](log-output) | `1.10` |
 | 1.11 Persisting data | [volumes](volumes), [log-output](log-output), [ping-pong](ping-pong) | `1.11` |
 | 1.12 The project, step 6 | [todo-app](todo-app), [volumes](volumes) | `1.12` |
+| 1.13 The project, step 7 | [todo-app](todo-app) | `1.13` |
 
 ## log-output
 
@@ -160,11 +161,24 @@ served by the app at `GET /image`:
 To try the refresh quickly, set `IMAGE_TTL` to something short, for example
 `IMAGE_TTL=30s make todo-run` locally, or edit it in the deployment.
 
+### Todo input (1.13)
+
+Below the picture, the page now has:
+
+- a todo input limited to 140 characters (`maxlength`, plus a "characters left"
+  counter);
+- a **Send** button, disabled while the input is blank. It does not send anything
+  yet: the form's submit is cancelled in the browser;
+- a list of hardcoded todos (`todos` in [todo-app/main.go](todo-app/main.go)).
+
+The page is an `html/template` ([todo-app/index.html](todo-app/index.html))
+rendered with the todos and the length limit.
+
 Equivalent manual steps:
 
 ```sh
-docker build -f todo-app/Dockerfile -t todo-app:1.12 .
-k3d image import todo-app:1.12
+docker build -f todo-app/Dockerfile -t todo-app:1.13 .
+k3d image import todo-app:1.13
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f volumes/
 kubectl apply -f todo-app/manifests/

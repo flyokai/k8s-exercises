@@ -3,7 +3,7 @@
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 1.11
-TODO_TAG ?= 1.12
+TODO_TAG ?= 1.13
 PING_TAG ?= 1.11
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
