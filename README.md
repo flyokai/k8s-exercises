@@ -198,7 +198,7 @@ the same file.
 
 ```sh
 make ping-run                 # local: port 3001, counter in .files/pingpong.txt (log-run reads it)
-make ping-deploy              # build image, k3d image import, apply ping-pong/manifests + shared ingress
+make ping-deploy              # build image, k3d image import, apply ping-pong/manifests (deployment, service, ingress)
 make ping-open                # curl via the ingress: http://localhost:8084/pingpong
 ```
 
@@ -209,12 +209,11 @@ $ curl http://localhost:8084/pingpong
 pong 1
 ```
 
-### Shared Ingress (1.9)
+### Ingress (1.9)
 
-`ping-pong-svc` is a `ClusterIP` Service (port `2346` → pod `3000`). It has no
-Ingress of its own: `log-output-ingress`
-([log-output/manifests/ingress.yaml](log-output/manifests/ingress.yaml)) routes
-`/pingpong` to it and everything else on the default host to log-output.
-Traefik picks the longest matching prefix. It forwards the path unchanged, so
-the app serves `/pingpong` itself.
+`ping-pong-svc` is a `ClusterIP` Service (port `2346` → pod `3000`).
+`ping-pong-ingress` ([ping-pong/manifests/ingress.yaml](ping-pong/manifests/ingress.yaml))
+routes `/pingpong` to it, while `log-output-ingress` owns `/` on the same default
+host. Traefik merges the rules of both Ingresses and picks the longest matching
+prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 

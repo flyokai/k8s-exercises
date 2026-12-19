@@ -119,9 +119,8 @@ ping-build:         ## build image (context = repo root)
 ping-import: ping-build
 	k3d image import ping-pong:$(PING_TAG) -c $(CLUSTER)
 
-ping-deploy: ping-import volumes  ## deployment on the shared PVC + ClusterIP service (1.9, 1.11); /pingpong lives in log-output-ingress
+ping-deploy: ping-import volumes  ## deployment on the shared PVC + ClusterIP service + /pingpong ingress (1.9, 1.11)
 	$(KUBECTL) apply -f ping-pong/manifests/
-	$(KUBECTL) apply -f log-output/manifests/ingress.yaml
 	$(KUBECTL) rollout status deployment/ping-pong-dep
 
 ping-restart:
