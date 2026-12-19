@@ -3,7 +3,7 @@
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 1.11
-TODO_TAG ?= 1.5
+TODO_TAG ?= 1.12
 PING_TAG ?= 1.11
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
@@ -14,13 +14,13 @@ INGRESS_HOST ?= 8084
 TODO_HOST ?= todo.localhost
 # Node holding the local PersistentVolumes (must match nodeAffinity in volumes/*-pv.yaml).
 VOLUME_NODE ?= k3d-$(CLUSTER)-agent-0
-# Local stand-in for the persistent volume: ping-run keeps its counter here and
-# log-run reads it (git-ignored).
+# Local stand-in for the persistent volumes: ping-run keeps its counter here,
+# log-run reads it, todo-run caches its image here (git-ignored).
 LOCAL_FILES ?= $(CURDIR)/.files
 
 .PHONY: cluster cluster-delete volumes volumes-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
-	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-delete \
+	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	ping-run ping-build ping-import ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
@@ -35,8 +35,8 @@ cluster-delete:
 ## Storage (cluster-admin side) ------------------------------------------
 # The apps run as distroless nonroot (uid 65532), so the root-owned directory
 # on the node is made world-writable.
-volumes:            ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercise 1.11)
-	docker exec $(VOLUME_NODE) sh -c 'mkdir -p /tmp/kube/log-output && chmod 0777 /tmp/kube/log-output'
+volumes:            ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercises 1.11, 1.12)
+	docker exec $(VOLUME_NODE) sh -c 'for d in log-output todo-app; do mkdir -p /tmp/kube/$$d && chmod 0777 /tmp/kube/$$d; done'
 	$(KUBECTL) apply -f volumes/
 
 volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim policy Retain)
@@ -77,8 +77,8 @@ log-delete:
 	$(KUBECTL) delete -f log-output/manifests/ --ignore-not-found
 
 ## todo-app (project) ----------------------------------------------------
-todo-run:           ## run locally
-	PORT=$(TODO_PORT) go run ./todo-app
+todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg
+	PORT=$(TODO_PORT) IMAGE_PATH=$(LOCAL_FILES)/image.jpg go run ./todo-app
 
 todo-build:         ## build image (context = repo root)
 	docker build -f todo-app/Dockerfile -t todo-app:$(TODO_TAG) .
@@ -86,7 +86,7 @@ todo-build:         ## build image (context = repo root)
 todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
-todo-deploy: todo-import  ## deployment + ClusterIP service + ingress (exercises 1.4-1.8)
+todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12)
 	$(KUBECTL) apply -f todo-app/manifests/
 	$(KUBECTL) rollout status deployment/todo-app-dep
 
@@ -102,6 +102,9 @@ todo-forward:       ## port-forward localhost:$(TODO_PORT) -> pod port 3000 (exe
 
 todo-open:          ## curl the app through the Traefik ingress (exercise 1.8)
 	curl -s http://$(TODO_HOST):$(INGRESS_HOST)/
+
+todo-crash:         ## POST /shutdown: the container exits and restarts, the cached image stays (exercise 1.12)
+	curl -s -X POST -o /dev/null -w '%{http_code}\n' http://$(TODO_HOST):$(INGRESS_HOST)/shutdown
 
 todo-delete:
 	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found

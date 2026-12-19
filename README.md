@@ -21,6 +21,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.9 More services | [ping-pong](ping-pong) | `1.9` |
 | 1.10 Even more services | [log-output](log-output) | `1.10` |
 | 1.11 Persisting data | [volumes](volumes), [log-output](log-output), [ping-pong](ping-pong) | `1.11` |
+| 1.12 The project, step 6 | [todo-app](todo-app), [volumes](volumes) | `1.12` |
 
 ## log-output
 
@@ -107,15 +108,16 @@ directory is world-writable because the apps run as distroless `nonroot`
 ## todo-app
 
 Web server; port chosen with the `PORT` env var (default `3000`, set to `3000` in
-the manifest). Logs `Server started in port NNNN` on start. `GET /` returns a
-small HTML page.
+the manifest). Logs `Server started in port NNNN` on start. `GET /` returns
+the project page ([todo-app/index.html](todo-app/index.html), embedded in the binary).
 
 ```sh
-make todo-run                 # local: go run
+make todo-run                 # local: go run, image cached in .files/image.jpg
 make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
 make todo-logs                # -> Server started in port 3000
 make todo-forward             # kubectl port-forward, then open http://localhost:3000
 make todo-open                # curl via the ingress: http://todo.localhost:8084
+make todo-crash               # POST /shutdown: container exits and restarts (1.12)
 ```
 
 ### Ingress access (1.8)
@@ -135,11 +137,36 @@ To remove the old NodePort mapping from an existing cluster:
 k3d cluster edit k3s-exercise --port-delete 8083:30080@loadbalancer
 ```
 
+### Cached picture (1.12)
+
+The page shows a random 1200×1200 picture from [Lorem Picsum](https://picsum.photos/1200),
+served by the app at `GET /image`:
+
+- The image is cached at `IMAGE_PATH` (`/usr/src/app/files/image.jpg`) on
+  `todo-app-claim`. The claim is bound to `todo-app-pv`, a `local` PV at
+  `/tmp/kube/todo-app` on agent-0, defined in [volumes/](volumes).
+- The file's modification time is when it was fetched, so its age survives
+  restarts. Within `IMAGE_TTL` (default `10m`) every request gets the same image.
+- Once the image is older than that, it is served one more time while a new one
+  downloads in the background, and the next request gets the new image. If the
+  download fails, the old image stays.
+- If there is no image yet, the first request waits for the download.
+- Responses carry `Last-Modified` and `Cache-Control: no-cache`, so browsers
+  revalidate (`304`) and see the new image as soon as it exists.
+- `POST /shutdown` stops the server to simulate a crash: `make todo-crash`.
+  Kubernetes restarts the container, which serves the cached image without
+  downloading it again.
+
+To try the refresh quickly, set `IMAGE_TTL` to something short, for example
+`IMAGE_TTL=30s make todo-run` locally, or edit it in the deployment.
+
 Equivalent manual steps:
 
 ```sh
-docker build -f todo-app/Dockerfile -t todo-app:1.5 .
-k3d image import todo-app:1.5
+docker build -f todo-app/Dockerfile -t todo-app:1.12 .
+k3d image import todo-app:1.12
+docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
+kubectl apply -f volumes/
 kubectl apply -f todo-app/manifests/
 kubectl logs -f deployment/todo-app-dep
 kubectl port-forward deployment/todo-app-dep 3000:3000
