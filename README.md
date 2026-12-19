@@ -17,6 +17,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.5 The project, step 3 | [todo-app](todo-app) | `1.5` |
 | 1.6 The project, step 4 | [todo-app/manifests/service.yaml](todo-app/manifests/service.yaml) | `1.6` |
 | 1.7 External access with Ingress | [log-output](log-output) | `1.7` |
+| 1.8 The project, step 5 | [todo-app/manifests/ingress.yaml](todo-app/manifests/ingress.yaml) | `1.8` |
 
 ## log-output
 
@@ -64,20 +65,24 @@ make todo-run                 # local: go run
 make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
 make todo-logs                # -> Server started in port 3000
 make todo-forward             # kubectl port-forward, then open http://localhost:3000
-make todo-open                # curl via NodePort: http://localhost:8083
+make todo-open                # curl via the ingress: http://todo.localhost:8084
 ```
 
-### NodePort access (1.6)
+### Ingress access (1.8)
 
-`todo-app-svc` is a `NodePort` Service: port `1234` inside the cluster,
-`targetPort` `3000` on the pod, `nodePort` `30080` on every node. The k3d load
-balancer maps host port `8083` to `30080` (8081/8082 are used by another local
-cluster), so the app is at http://localhost:8083.
+`todo-app-svc` is now a `ClusterIP` Service: port `1234` inside the cluster,
+`targetPort` `3000` on the pod. Exercise 1.6 used a `NodePort` (`30080`, host
+port `8083`); the Service no longer has one.
 
-`make cluster` creates new clusters with this mapping. To add it to an existing cluster:
+`todo-app-ingress` routes the host `todo.localhost` to the Service, using the
+same Traefik entry point as log-output (host port `8084`). log-output keeps `/`
+on the default host, so the project is at http://todo.localhost:8084. Browsers
+and curl resolve `*.localhost` to 127.0.0.1, so you don't need to edit `/etc/hosts`.
+
+To remove the old NodePort mapping from an existing cluster:
 
 ```sh
-k3d cluster edit k3s-exercise --port-add 8083:30080@loadbalancer
+k3d cluster edit k3s-exercise --port-delete 8083:30080@loadbalancer
 ```
 
 Equivalent manual steps:

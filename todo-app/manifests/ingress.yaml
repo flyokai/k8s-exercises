@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: todo-app-ingress
+spec:
+  ingressClassName: traefik
+  rules:
+    # log-output owns "/" on the default host, so the project is routed by host
+    # name; *.localhost resolves to 127.0.0.1 in browsers and curl.
+    - host: todo.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: todo-app-svc
+                port:
+                  number: 1234

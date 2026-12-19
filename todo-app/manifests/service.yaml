@@ -3,7 +3,7 @@ kind: Service
 metadata:
   name: todo-app-svc
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: todo-app
   ports:
@@ -11,4 +11,3 @@ spec:
       protocol: TCP
       port: 1234        # cluster-internal Service port
       targetPort: 3000  # containerPort of the todo-app pod
-      nodePort: 30080   # opened on every node (range 30000-32767)
