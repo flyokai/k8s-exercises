@@ -29,10 +29,12 @@ cluster-delete:
 
 ## log-output ------------------------------------------------------------
 log-run:            ## run writer + reader locally, sharing a temp file
-	@f=$$(mktemp -d)/log.txt; echo "file: $$f  reader: http://localhost:3000/"; \
-	trap 'kill 0' INT TERM EXIT; \
-	FILE_PATH=$$f go run ./log-output/writer & \
-	FILE_PATH=$$f PORT=3000 go run ./log-output/reader & \
+	@dir=$$(mktemp -d); f=$$dir/log.txt; w=; r=; \
+	echo "file: $$f  reader: http://localhost:3000/"; \
+	trap 'pkill -TERM -P "$$w,$$r" 2>/dev/null; kill $$w $$r 2>/dev/null; wait; rm -rf "$$dir"' EXIT; \
+	trap 'exit 130' INT TERM; \
+	FILE_PATH=$$f go run ./log-output/writer & w=$$!; \
+	FILE_PATH=$$f PORT=3000 go run ./log-output/reader & r=$$!; \
 	wait
 
 log-build:          ## build writer + reader images (context = repo root)
