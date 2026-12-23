@@ -1,0 +1,11 @@
+# The pod every in-cluster experiment runs from: curl, dig, tcpdump, conntrack.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: netlab
+spec:
+  containers:
+  - name: netshoot
+    image: nicolaka/netshoot
+    command: ["sleep", "infinity"]

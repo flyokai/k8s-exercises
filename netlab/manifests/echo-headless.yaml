@@ -1,0 +1,14 @@
+# Headless: no ClusterIP, no kube-proxy rules. DNS returns the ready pod IPs
+# directly (section 5.8 "Headless").
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo-headless
+  namespace: netlab
+spec:
+  clusterIP: None
+  selector: {app: echo}
+  ports:
+  - name: web
+    port: 8080
+    targetPort: http

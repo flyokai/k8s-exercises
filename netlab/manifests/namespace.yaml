@@ -1,0 +1,6 @@
+# Scratch namespace for every (lab) capture in net-05-k8s-services-dns.md.
+# `make down` deletes it and everything below.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netlab

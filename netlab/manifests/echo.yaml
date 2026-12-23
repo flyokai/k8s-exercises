@@ -1,0 +1,28 @@
+# Three replicas of traefik/whoami. Each answers with its Hostname, IPs and the
+# caller's RemoteAddr. `POST /health` with a status code in the body (500 / 200)
+# changes what GET /health returns, so one pod can be made unready on purpose
+# (section 5.3 "Readiness: the floor manager").
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: netlab
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: echo}
+  template:
+    metadata:
+      labels: {app: echo}
+    spec:
+      containers:
+      - name: whoami
+        image: traefik/whoami:v1.10
+        args: ["--port", "8080"]
+        ports:
+        - name: http                 # Services use targetPort: http (section 5.4)
+          containerPort: 8080
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 2           # fast, so roster changes show up within seconds
+          failureThreshold: 1

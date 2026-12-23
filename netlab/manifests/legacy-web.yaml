@@ -1,0 +1,29 @@
+# A Service with no selector plus a hand-written EndpointSlice
+# (section 5.8 "Without a selector: a hand-written roster").
+# The address was one of example.com's IPs when captured (2026-12-21). If it
+# has changed, put a current one here: dig +short example.com
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacy-web
+  namespace: netlab
+spec:
+  ports:                       # no selector: the EndpointSlice controller ignores this Service
+  - name: http
+    port: 80
+    targetPort: 80
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: legacy-web-1
+  namespace: netlab
+  labels:
+    kubernetes.io/service-name: legacy-web             # the only link to the Service
+addressType: IPv4
+ports:
+- name: http                                           # must match the Service port name
+  port: 80
+  protocol: TCP
+endpoints:
+- addresses: ["104.20.23.154"]

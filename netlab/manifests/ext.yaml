@@ -1,0 +1,9 @@
+# ExternalName: a CNAME in CoreDNS, nothing else (section 5.8 "ExternalName").
+apiVersion: v1
+kind: Service
+metadata:
+  name: ext
+  namespace: netlab
+spec:
+  type: ExternalName
+  externalName: example.com
