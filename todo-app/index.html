@@ -17,23 +17,28 @@
   <h1>The project App</h1>
   <img src="/image" alt="Random picture from Lorem Picsum" width="1200" height="1200">
 
-  <form id="todo-form">
-    <input id="todo" name="todo" type="text" maxlength="{{.MaxLen}}" required
+  <form id="todo-form" action="/todos" method="post">
+    <input id="todo" name="content" type="text" maxlength="{{.MaxLen}}" required
            placeholder="New todo (max {{.MaxLen}} characters)" aria-describedby="remaining">
     <button type="submit" id="send" disabled>Send</button>
   </form>
   <div id="remaining">{{.MaxLen}} characters left</div>
 
+  {{if .Unavailable -}}
+  <p>The todo list is not available right now.</p>
+  {{- else if .Todos -}}
   <ul>
     {{- range .Todos}}
-    <li>{{.}}</li>
+    <li>{{.Content}}</li>
     {{- end}}
   </ul>
+  {{- else -}}
+  <p>No todos yet.</p>
+  {{- end}}
 
   <footer>DevOps with Kubernetes 2026</footer>
 
   <script>
-    // Exercise 1.13: the form does not send anything yet.
     const max = {{.MaxLen}};
     const input = document.getElementById('todo');
     const send = document.getElementById('send');
@@ -43,7 +48,6 @@
       remaining.textContent = (max - input.value.length) + ' characters left';
       send.disabled = len === 0 || input.value.length > max;
     });
-    document.getElementById('todo-form').addEventListener('submit', (e) => e.preventDefault());
   </script>
 </body>
 </html>

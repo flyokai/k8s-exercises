@@ -24,6 +24,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.12 The project, step 6 | [todo-app](todo-app), [volumes](volumes) | `1.12` |
 | 1.13 The project, step 7 | [todo-app](todo-app) | `1.13` |
 | 2.1 Connecting pods | [log-output](log-output), [ping-pong](ping-pong) | `2.1` |
+| 2.2 The project, step 8 | [todo-backend](todo-backend), [todo-app](todo-app) | `2.2` |
 
 ## log-output
 
@@ -106,7 +107,7 @@ the manifest). Logs `Server started in port NNNN` on start. `GET /` returns
 the project page ([todo-app/index.html](todo-app/index.html), embedded in the binary).
 
 ```sh
-make todo-run                 # local: go run, image cached in .files/image.jpg
+make todo-run                 # local: go run, image cached in .files/image.jpg (needs backend-run)
 make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
 make todo-logs                # -> Server started in port 3000
 make todo-forward             # kubectl port-forward, then open http://localhost:3000
@@ -163,23 +164,54 @@ Below the picture, the page now has:
 
 - a todo input limited to 140 characters (`maxlength`, plus a "characters left"
   counter);
-- a **Send** button, disabled while the input is blank. It does not send anything
-  yet: the form's submit is cancelled in the browser;
-- a list of hardcoded todos (`todos` in [todo-app/main.go](todo-app/main.go)).
+- a **Send** button, disabled while the input is blank;
+- the list of todos (hardcoded in 1.13, from todo-backend since 2.2).
 
 The page is an `html/template` ([todo-app/index.html](todo-app/index.html))
 rendered with the todos and the length limit.
 
+### Todos from todo-backend (2.2)
+
+The page is still rendered on the server; the browser only talks to todo-app:
+
+- `GET /` fetches the list from todo-backend at `TODO_BACKEND_URL`
+  (`http://todo-backend-svc:2345/todos`) and renders it. If the backend is down,
+  the page shows a notice instead of the list.
+- **Send** submits the form to `POST /todos` on todo-app, which creates the todo
+  in todo-backend and redirects to `/`. An invalid todo gets `400`, and an
+  unreachable backend `502`.
+
 Equivalent manual steps:
 
 ```sh
-docker build -f todo-app/Dockerfile -t todo-app:1.13 .
-k3d image import todo-app:1.13
+docker build -f todo-app/Dockerfile -t todo-app:2.2 .
+docker build -f todo-backend/Dockerfile -t todo-backend:2.2 .
+k3d image import todo-app:2.2 todo-backend:2.2 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f volumes/
+kubectl apply -f todo-backend/manifests/
 kubectl apply -f todo-app/manifests/
 kubectl logs -f deployment/todo-app-dep
 kubectl port-forward deployment/todo-app-dep 3000:3000
+```
+
+## todo-backend
+
+Stores the project's todos in memory, so they are lost when the pod restarts.
+`PORT` defaults to `3000`.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `GET /todos` | | `200` `[{"id":1,"content":"Learn Go"}]` |
+| `POST /todos` | `{"content":"Learn Go"}` | `201` with the todo; `400` if it is blank or longer than 140 characters |
+
+`todo-backend-svc` is a `ClusterIP` Service (port `2345` → pod `3000`) with no
+Ingress, so only pods in the cluster can reach it.
+
+```sh
+make backend-run              # local: port 3002 (todo-run uses it)
+make backend-deploy           # build image, k3d image import, kubectl apply -f todo-backend/manifests
+make backend-logs
 ```
 
 ## ping-pong

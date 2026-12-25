@@ -5,8 +5,9 @@
 // (default 10m). POST /shutdown stops the server so the container restart can be
 // tested; Kubernetes starts it again and the cached image is still there.
 //
-// Since exercise 1.13 the page has a todo input (at most 140 characters), a send
-// button that does not send yet, and a list of hardcoded todos.
+// Since exercise 1.13 the page has a todo input (at most 140 characters) and a
+// send button. Since exercise 2.2 the todos live in todo-backend, reached at
+// TODO_BACKEND_URL: GET / renders the list and POST /todos creates a todo.
 package main
 
 import (
@@ -27,6 +28,7 @@ const (
 	defaultImagePath = "/usr/src/app/files/image.jpg"
 	defaultImageURL  = "https://picsum.photos/1200"
 	defaultImageTTL  = 10 * time.Minute
+	defaultTodosURL  = "http://todo-backend-svc:2345/todos"
 )
 
 // maxTodoLen is the longest todo the input accepts.
@@ -36,13 +38,6 @@ const maxTodoLen = 140
 var files embed.FS
 
 var indexTmpl = template.Must(template.ParseFS(files, "index.html"))
-
-// todos are hardcoded until the app can store them.
-var todos = []string{
-	"Learn JavaScript",
-	"Learn React",
-	"Build a project",
-}
 
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -66,18 +61,45 @@ func main() {
 		log.Fatal(err)
 	}
 
+	backend := newTodoClient(getenv("TODO_BACKEND_URL", defaultTodosURL))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		// Without the backend the page still works, with a notice instead of the list.
+		todos, err := backend.list(r.Context())
+		if err != nil {
+			log.Printf("list todos: %v", err)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		data := struct {
-			Todos  []string
-			MaxLen int
-		}{todos, maxTodoLen}
+			Todos       []todo
+			Unavailable bool
+			MaxLen      int
+		}{todos, err != nil, maxTodoLen}
 		if err := indexTmpl.Execute(w, data); err != nil {
 			log.Printf("render index: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", http.StatusBadRequest)
+			return
+		}
+		err := backend.create(r.Context(), r.PostForm.Get("content"))
+		var rejected *rejectedError
+		switch {
+		case errors.As(err, &rejected):
+			http.Error(w, rejected.msg, http.StatusBadRequest)
+		case err != nil:
+			log.Printf("create todo: %v", err)
+			http.Error(w, "cannot save the todo", http.StatusBadGateway)
+		default:
+			// See Other: the browser loads the page with GET, so a reload does not post again.
+			http.Redirect(w, r, "/", http.StatusSeeOther)
 		}
 	})
 	mux.Handle("GET /image", images)

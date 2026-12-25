@@ -3,7 +3,8 @@
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.1
-TODO_TAG ?= 1.13
+TODO_TAG ?= 2.2
+BACKEND_TAG ?= 2.2
 PING_TAG ?= 2.1
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
@@ -20,6 +21,7 @@ LOCAL_FILES ?= $(CURDIR)/.files
 .PHONY: cluster cluster-delete volumes volumes-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
+	backend-run backend-build backend-import backend-deploy backend-restart backend-logs backend-delete \
 	ping-run ping-build ping-import ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
@@ -76,8 +78,8 @@ log-delete:
 	$(KUBECTL) delete -f log-output/manifests/ --ignore-not-found
 
 ## todo-app (project) ----------------------------------------------------
-todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg
-	PORT=$(TODO_PORT) IMAGE_PATH=$(LOCAL_FILES)/image.jpg go run ./todo-app
+todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg; todos from backend-run on port 3002
+	PORT=$(TODO_PORT) TODO_BACKEND_URL=http://localhost:3002/todos IMAGE_PATH=$(LOCAL_FILES)/image.jpg go run ./todo-app
 
 todo-build:         ## build image (context = repo root)
 	docker build -f todo-app/Dockerfile -t todo-app:$(TODO_TAG) .
@@ -107,6 +109,30 @@ todo-crash:         ## POST /shutdown: the container exits and restarts, the cac
 
 todo-delete:
 	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
+
+## todo-backend (project) ------------------------------------------------
+backend-run:        ## run locally on port 3002
+	PORT=3002 go run ./todo-backend
+
+backend-build:      ## build image (context = repo root)
+	docker build -f todo-backend/Dockerfile -t todo-backend:$(BACKEND_TAG) .
+
+backend-import: backend-build
+	k3d image import todo-backend:$(BACKEND_TAG) -c $(CLUSTER)
+
+backend-deploy: backend-import  ## deployment + ClusterIP service (exercise 2.2)
+	$(KUBECTL) apply -f todo-backend/manifests/
+	$(KUBECTL) rollout status deployment/todo-backend-dep
+
+backend-restart:    ## the in-memory todos are lost
+	$(KUBECTL) rollout restart deployment/todo-backend-dep
+	$(KUBECTL) rollout status deployment/todo-backend-dep
+
+backend-logs:
+	$(KUBECTL) logs -f deployment/todo-backend-dep
+
+backend-delete:
+	$(KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
 ping-run:           ## run locally on port 3001
