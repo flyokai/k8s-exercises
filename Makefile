@@ -2,9 +2,9 @@
 # Images are built locally and loaded into the k3d nodes (no registry); every
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
-LOG_TAG  ?= 1.11
+LOG_TAG  ?= 2.1
 TODO_TAG ?= 1.13
-PING_TAG ?= 1.11
+PING_TAG ?= 2.1
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Host port -> port 80 of the k3d load balancer (Traefik ingress controller).
@@ -14,8 +14,7 @@ INGRESS_HOST ?= 8084
 TODO_HOST ?= todo.localhost
 # Node holding the local PersistentVolumes (must match nodeAffinity in volumes/*-pv.yaml).
 VOLUME_NODE ?= k3d-$(CLUSTER)-agent-0
-# Local stand-in for the persistent volumes: ping-run keeps its counter here,
-# log-run reads it, todo-run caches its image here (git-ignored).
+# Local stand-in for the persistent volume: todo-run caches its image here (git-ignored).
 LOCAL_FILES ?= $(CURDIR)/.files
 
 .PHONY: cluster cluster-delete volumes volumes-delete \
@@ -35,21 +34,21 @@ cluster-delete:
 ## Storage (cluster-admin side) ------------------------------------------
 # The apps run as distroless nonroot (uid 65532), so the root-owned directory
 # on the node is made world-writable.
-volumes:            ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercises 1.11, 1.12)
-	docker exec $(VOLUME_NODE) sh -c 'for d in log-output todo-app; do mkdir -p /tmp/kube/$$d && chmod 0777 /tmp/kube/$$d; done'
+volumes:            ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercise 1.12)
+	docker exec $(VOLUME_NODE) sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 	$(KUBECTL) apply -f volumes/
 
 volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim policy Retain)
 	$(KUBECTL) delete -f volumes/ --ignore-not-found
 
 ## log-output ------------------------------------------------------------
-log-run:            ## run writer + reader locally, sharing a temp file; ping count from $(LOCAL_FILES)
+log-run:            ## run writer + reader locally, sharing a temp file; ping count from ping-run on port 3001
 	@dir=$$(mktemp -d); f=$$dir/log.txt; w=; r=; \
 	echo "file: $$f  reader: http://localhost:3000/"; \
 	trap 'pkill -TERM -P "$$w,$$r" 2>/dev/null; kill $$w $$r 2>/dev/null; wait; rm -rf "$$dir"' EXIT; \
 	trap 'exit 130' INT TERM; \
 	FILE_PATH=$$f go run ./log-output/writer & w=$$!; \
-	FILE_PATH=$$f PINGPONG_PATH=$(LOCAL_FILES)/pingpong.txt PORT=3000 go run ./log-output/reader & r=$$!; \
+	FILE_PATH=$$f PINGPONG_URL=http://localhost:3001/pings PORT=3000 go run ./log-output/reader & r=$$!; \
 	wait
 
 log-build:          ## build writer + reader images (context = repo root)
@@ -59,7 +58,7 @@ log-build:          ## build writer + reader images (context = repo root)
 log-import: log-build
 	k3d image import log-output-writer:$(LOG_TAG) log-output-reader:$(LOG_TAG) -c $(CLUSTER)
 
-log-deploy: log-import volumes  ## two-container deployment on the shared PVC + service + ingress (1.3, 1.7, 1.10, 1.11)
+log-deploy: log-import  ## two-container deployment + service + ingress (1.3, 1.7, 1.10, 2.1)
 	$(KUBECTL) apply -f log-output/manifests/
 	$(KUBECTL) rollout status deployment/log-output-dep
 
@@ -110,8 +109,8 @@ todo-delete:
 	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
-ping-run:           ## run locally on port 3001, counter in $(LOCAL_FILES)/pingpong.txt
-	PORT=3001 COUNTER_PATH=$(LOCAL_FILES)/pingpong.txt go run ./ping-pong
+ping-run:           ## run locally on port 3001
+	PORT=3001 go run ./ping-pong
 
 ping-build:         ## build image (context = repo root)
 	docker build -f ping-pong/Dockerfile -t ping-pong:$(PING_TAG) .
@@ -119,7 +118,7 @@ ping-build:         ## build image (context = repo root)
 ping-import: ping-build
 	k3d image import ping-pong:$(PING_TAG) -c $(CLUSTER)
 
-ping-deploy: ping-import volumes  ## deployment on the shared PVC + ClusterIP service + /pingpong ingress (1.9, 1.11)
+ping-deploy: ping-import  ## deployment + ClusterIP service + /pingpong ingress (1.9, 2.1)
 	$(KUBECTL) apply -f ping-pong/manifests/
 	$(KUBECTL) rollout status deployment/ping-pong-dep
 

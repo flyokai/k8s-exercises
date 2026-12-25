@@ -20,9 +20,10 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.8 The project, step 5 | [todo-app/manifests/ingress.yaml](todo-app/manifests/ingress.yaml) | `1.8` |
 | 1.9 More services | [ping-pong](ping-pong) | `1.9` |
 | 1.10 Even more services | [log-output](log-output) | `1.10` |
-| 1.11 Persisting data | [volumes](volumes), [log-output](log-output), [ping-pong](ping-pong) | `1.11` |
+| 1.11 Persisting data | [log-output](log-output), [ping-pong](ping-pong) | `1.11` |
 | 1.12 The project, step 6 | [todo-app](todo-app), [volumes](volumes) | `1.12` |
 | 1.13 The project, step 7 | [todo-app](todo-app) | `1.13` |
+| 2.1 Connecting pods | [log-output](log-output), [ping-pong](ping-pong) | `2.1` |
 
 ## log-output
 
@@ -37,7 +38,7 @@ every 5 seconds:
 
 ```sh
 make cluster                  # k3d cluster with 2 agents (if missing)
-make log-run                  # local: writer + reader sharing a temp file, http://localhost:3000
+make log-run                  # local: writer + reader sharing a temp file, http://localhost:3000 (needs ping-run)
 make log-deploy               # build both images, k3d image import, kubectl apply -f log-output/manifests
 make log-restart              # rollout restart
 make log-logs                 # follow logs of both containers
@@ -75,10 +76,9 @@ k3d cluster edit k3s-exercise --port-add 8084:80@loadbalancer
 
 The Service, Ingress and URL are unchanged: http://localhost:8084/.
 
-### Shared persistent volume (1.11)
+### Ping-pong count over HTTP (2.1)
 
-log-output and ping-pong share one PersistentVolume. `GET /` shows the latest
-log line and ping-pong's request count:
+`GET /` shows the latest log line and ping-pong's request count:
 
 ```
 $ curl http://localhost:8084/
@@ -86,25 +86,18 @@ $ curl http://localhost:8084/
 Ping / Pongs: 4
 ```
 
-- [volumes/](volumes) holds the cluster-admin side, kept apart from the apps:
-  - `log-output-pv` is a `local` PV at `/tmp/kube/log-output` on node
-    `k3d-k3s-exercise-agent-0`, with storage class `manual` and reclaim policy `Retain`.
-  - `log-output-claim` binds to it by `volumeName`.
-- `log-output-dep` mounts the claim instead of the 1.10 `emptyDir`. Both of its
-  containers and `ping-pong-dep` mount it at `/usr/src/app/files`.
-- The PV is `ReadWriteOnce` and pinned to agent-0 by `nodeAffinity`, so the
-  scheduler puts both pods on that node. ReadWriteOnce limits the volume to one
-  node, not to one pod.
-- The reader shows `Ping / Pongs: 0` until ping-pong has written its file.
+On every request the reader calls `GET /pings` on ping-pong at `PINGPONG_URL`
+(`http://ping-pong-svc:2346/pings`). The Service name is resolved by the cluster
+DNS. If ping-pong doesn't answer within 3 seconds, the reader returns `502`.
+
+In 1.11 the two apps shared the count through a file on a persistent volume.
+That volume is gone: the pods can run on different nodes, and the writer and
+reader share an `emptyDir` again. To remove the old claim and volume from an
+existing cluster:
 
 ```sh
-make volumes                  # mkdir + chmod 0777 the directory on agent-0, kubectl apply -f volumes/
-make volumes-delete           # remove PVC + PV; the files stay on the node
+kubectl delete pvc/log-output-claim pv/log-output-pv
 ```
-
-`make log-deploy` and `make ping-deploy` run `make volumes` first. The
-directory is world-writable because the apps run as distroless `nonroot`
-(uid 65532) and the directory belongs to root.
 
 ## todo-app
 
@@ -146,6 +139,9 @@ served by the app at `GET /image`:
 - The image is cached at `IMAGE_PATH` (`/usr/src/app/files/image.jpg`) on
   `todo-app-claim`. The claim is bound to `todo-app-pv`, a `local` PV at
   `/tmp/kube/todo-app` on agent-0, defined in [volumes/](volumes).
+  `make todo-deploy` runs `make volumes` first, which creates that directory,
+  world-writable because the app runs as distroless `nonroot` (uid 65532), and
+  applies the PV and claim. `make volumes-delete` removes them; the files stay.
 - The file's modification time is when it was fetched, so its age survives
   restarts. Within `IMAGE_TTL` (default `10m`) every request gets the same image.
 - Once the image is older than that, it is served one more time while a new one
@@ -191,13 +187,14 @@ kubectl port-forward deployment/todo-app-dep 3000:3000
 `GET /pingpong` returns `pong N`, where `N` counts the requests answered so
 far, starting at `0`. The port comes from the `PORT` env var (default `3000`).
 
-Since 1.11 the total request count is written to `COUNTER_PATH`
-(`/usr/src/app/files/pingpong.txt`, on the shared volume) after every request
-and read back on startup, so the count survives pod restarts. log-output reads
-the same file.
+`GET /pings` returns the number of pongs so far as plain text, without
+increasing it. log-output calls it through the Service (2.1). The Ingress does
+not route it, so it is only reachable inside the cluster.
+
+Since 2.1 the count is kept in memory, so it starts from `0` again when the pod restarts.
 
 ```sh
-make ping-run                 # local: port 3001, counter in .files/pingpong.txt (log-run reads it)
+make ping-run                 # local: port 3001 (log-run reads the count from it)
 make ping-deploy              # build image, k3d image import, apply ping-pong/manifests (deployment, service, ingress)
 make ping-open                # curl via the ingress: http://localhost:8084/pingpong
 ```
