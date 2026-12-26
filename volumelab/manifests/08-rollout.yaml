@@ -1,0 +1,65 @@
+# Same app twice: default RollingUpdate vs Recreate, each logging its version every second.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rollout
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rolling
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: rolling }
+  template:
+    metadata:
+      labels: { app: rolling }
+    spec:
+      terminationGracePeriodSeconds: 4      # sh ignores SIGTERM: this is the overlap
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rollout
+      containers:
+        - name: c
+          image: busybox:1.36
+          env:
+            - { name: V, value: v1 }
+          command: ["sh", "-c", "while true; do echo \"$(date +%T) $V\" >> /data/rolling.log; sleep 1; done"]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recreate
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: recreate }
+  template:
+    metadata:
+      labels: { app: recreate }
+    spec:
+      terminationGracePeriodSeconds: 4      # sh ignores SIGTERM: this is the overlap
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rollout
+      containers:
+        - name: c
+          image: busybox:1.36
+          env:
+            - { name: V, value: v1 }
+          command: ["sh", "-c", "while true; do echo \"$(date +%T) $V\" >> /data/recreate.log; sleep 1; done"]
+          volumeMounts:
+            - { name: data, mountPath: /data }

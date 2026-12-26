@@ -1,0 +1,61 @@
+# Three static PVs of class "man" (no such StorageClass exists: it is only a label).
+# Never mounted, so the directories need not exist.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: volumelab-small
+spec:
+  storageClassName: man
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /tmp/volumelab/small
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [k3d-vol-lab-agent-0]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: volumelab-mid
+spec:
+  storageClassName: man
+  capacity:
+    storage: 5Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /tmp/volumelab/mid
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [k3d-vol-lab-agent-0]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: volumelab-big
+spec:
+  storageClassName: man
+  capacity:
+    storage: 10Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /tmp/volumelab/big
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [k3d-vol-lab-agent-0]

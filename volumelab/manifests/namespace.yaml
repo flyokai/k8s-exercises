@@ -1,0 +1,10 @@
+# Scratch namespaces; volumelab-2 is only the destination of `make move`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: volumelab
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: volumelab-2

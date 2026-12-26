@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: move-old
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: move-writer
+spec:
+  terminationGracePeriodSeconds: 1
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: move-old
+  containers:
+    - name: c
+      image: busybox:1.36
+      command: ["sh", "-c", "echo precious > /data/f; sleep 3600"]
+      volumeMounts:
+        - name: data
+          mountPath: /data

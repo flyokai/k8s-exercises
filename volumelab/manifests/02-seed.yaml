@@ -1,0 +1,37 @@
+# The fix when a volume needs the image's files: an init container copies them.
+# Same image and same volume in both containers, but at different paths.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seed-data
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: seed
+spec:
+  terminationGracePeriodSeconds: 1
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: seed-data
+  initContainers:
+    - name: seed
+      image: nginx:1.28-alpine
+      command:
+        - sh
+        - -c
+        - '[ -e /seed/.seeded ] || { cp -R /usr/share/nginx/html/. /seed/ && touch /seed/.seeded; }'
+      volumeMounts:
+        - { name: data, mountPath: /seed }                    # originals stay visible
+  containers:
+    - name: app
+      image: nginx:1.28-alpine
+      volumeMounts:
+        - { name: data, mountPath: /usr/share/nginx/html }    # covers them with the copies

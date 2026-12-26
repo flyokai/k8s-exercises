@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: recover
+spec:
+  storageClassName: recover
+  volumeName: volumelab-recover
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

@@ -1,0 +1,56 @@
+# Only `want2` binds, to the smallest PV that fits. The others stay Pending, each for its own reason.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: want2
+spec:
+  storageClassName: man
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: toobig
+spec:
+  storageClassName: man
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mismatch
+spec:
+  storageClassName: man
+  volumeName: volumelab-small   # exists, but too small
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: noclass
+spec:
+  storageClassName: ""
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: typo
+spec:
+  storageClassName: fastt
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

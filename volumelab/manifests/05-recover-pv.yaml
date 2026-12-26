@@ -1,0 +1,20 @@
+# Its directory is created by `make recover`, only after showing the FailedMount.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: volumelab-recover
+spec:
+  storageClassName: recover
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /tmp/volumelab/recover
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [k3d-vol-lab-agent-0]
