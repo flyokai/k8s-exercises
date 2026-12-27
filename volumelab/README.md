@@ -40,6 +40,10 @@ don't depend on each other, except where the table says so.
 | `access-modes` | RWO admits a second pod on the node, RWOP doesn't, `local-path` refuses RWX | [first pods](manifests/06-access-modes.yaml), [second pods](manifests/06-access-modes-second.yaml) | 7 |
 | `rollout` | Old and new pod writing at once with `RollingUpdate`, not with `Recreate` | [08-rollout](manifests/08-rollout.yaml) | 8 |
 | `statefulset` | `db-1` gets its volume back after scaling; claims outlive the StatefulSet | [09-statefulset](manifests/09-statefulset.yaml) | 9 |
+| `sts-order` | Pods start 0, 1, 2 and update 2, 1, 0; a deleted pod is replaced only once it's gone; DNS per pod (~1 min) | [09-sts-ordered](manifests/09-sts-ordered.yaml) | 9 |
+| `sts-stuck` | After a bad image, `rollout undo` isn't enough: the stuck pod must be deleted | [09-sts-stuck](manifests/09-sts-stuck.yaml) | 9 |
+| `sts-orphan` | `--cascade=orphan`: a re-created StatefulSet adopts running pods; a new template size doesn't resize old claims | [09-sts-orphan](manifests/09-sts-orphan.yaml) | 9 |
+| `sts-postgres` | A row survives pod deletion; reinstalling with a new password keeps the old one | [09-sts-postgres](manifests/09-sts-postgres.yaml) | 9 |
 | `permissions` | UID 65532 writing to five volume types, without and with `fsGroup` | [volumes](manifests/10-permissions-volumes.yaml), [without](manifests/10-permissions-nofsgroup.yaml), [with](manifests/10-permissions-fsgroup.yaml) | 10 |
 | `capacity` | 50MB in a 10Mi claim; `emptyDir` limits: evicted, OOMKilled, `No space left` (~1 min) | [11-capacity](manifests/11-capacity.yaml) | 14 |
 | `move` | A volume handed to a new claim in another namespace | [old](manifests/12-move-old.yaml), [new](manifests/12-move-new.yaml) | 16 |
@@ -52,7 +56,8 @@ don't depend on each other, except where the table says so.
 ## Notes
 
 - Some experiments are meant to fail: `Pending`, `FailedMount` and `OOMKilled`
-  are the result. The refused shrink in `expand` prints `Error ... (ignored)`.
+  are the result. The refused shrink in `expand`, the refused edit in `sts-orphan`
+  and the failed login in `sts-postgres` print `Error ... (ignored)`.
 - `csi-up` downloads two official `kubernetes-csi` repositories into `.cache/`
   (git-ignored) and runs the driver's own `deploy.sh`. Both are pinned to the
   commits used for the note.

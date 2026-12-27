@@ -1,0 +1,46 @@
+# Three web servers, each logging its name and version to its own volume.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ordered
+spec:
+  clusterIP: None
+  selector: { app: ordered }
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ordered
+spec:
+  serviceName: ordered
+  replicas: 3
+  selector:
+    matchLabels: { app: ordered }
+  template:
+    metadata:
+      labels: { app: ordered }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: c
+          image: busybox:1.36
+          env:
+            - { name: VERSION, value: v1 }
+          command: ["sh", "-c", "echo \"$HOSTNAME $VERSION\" >> /data/log; mkdir -p /www; echo \"I am $HOSTNAME\" > /www/index.html; exec httpd -f -p 80 -h /www"]
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 2
+            periodSeconds: 1
+          volumeMounts:
+            - { name: data, mountPath: /data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Mi

@@ -23,6 +23,7 @@ SNAP_REV  := e28f8763af9863f09b39828ce25228f4dbc43581
 .PHONY: help up down status \
 	anatomy subpath hidden seed binding affinity nodename recover \
 	access-modes protection rollout statefulset permissions capacity move \
+	sts-order sts-stuck sts-orphan sts-postgres \
 	csi-up csi expand immediate-trap atomicwrite
 
 help:               ## list targets
@@ -177,6 +178,86 @@ statefulset:        ## scale down and up: db-1 gets its old volume back
 	@echo "# deleting the StatefulSet keeps the claims"
 	$(K) delete sts db
 	$(K) get pvc data-db-0 data-db-1
+
+sts-order:          ## start, delete and update pods in order, with timestamps; DNS per pod (~1 min)
+	@$(RESET) -f $(M)/09-sts-ordered.yaml
+	@$(RESET) pod/ordered-client pvc/data-ordered-0 pvc/data-ordered-1 pvc/data-ordered-2
+	@set -e; pid=$$(mktemp); trap 'kill $$(cat $$pid) 2>/dev/null || true; rm -f $$pid' EXIT; \
+	{ $(K) get pods -l app=ordered -w --no-headers & echo $$! > $$pid; wait; } | while read -r l; do echo "$$(date +%T) $$l"; done & \
+	echo "# start: 0, 1, 2"; \
+	$(K) apply -f $(M)/09-sts-ordered.yaml; \
+	$(K) rollout status sts/ordered --timeout=90s >/dev/null; \
+	echo "# delete ordered-1: the replacement waits until it is gone"; \
+	$(K) delete pod ordered-1; \
+	$(K) wait --for=create pod/ordered-1 --timeout=30s; \
+	$(READY) pod/ordered-1; \
+	echo "# update to v2: 2, 1, 0"; \
+	$(K) set env sts/ordered VERSION=v2; \
+	$(K) rollout status sts/ordered --timeout=90s >/dev/null
+	@for i in 0 1 2; do echo "# /data/log on ordered-$$i"; $(K) exec ordered-$$i -- cat /data/log; done
+	@echo "# DNS: the Service name gives all pods, <pod>.<service> gives one"
+	$(K) run ordered-client --image=busybox:1.36 --restart=Never -- sh -c 'nslookup ordered.$(NS).svc.cluster.local; for i in 0 1 2; do wget -qO- http://ordered-$$i.ordered.$(NS).svc.cluster.local; done'
+	$(K) wait --for=jsonpath='{.status.phase}'=Succeeded pod/ordered-client --timeout=60s
+	$(K) logs ordered-client
+
+sts-stuck:          ## bad image: `rollout undo` isn't enough, the stuck pod must be deleted
+	@$(RESET) -f $(M)/09-sts-stuck.yaml
+	@$(RESET) pvc data-stuck-0 data-stuck-1
+	$(K) apply -f $(M)/09-sts-stuck.yaml
+	$(K) rollout status sts/stuck --timeout=90s
+	$(K) set image sts/stuck c=busybox:does-not-exist
+	@for i in $$(seq 30); do $(K) get pod stuck-1 --no-headers 2>/dev/null | grep -qE 'ErrImagePull|ImagePullBackOff' && break; sleep 1; done
+	$(K) get pods -l app=stuck
+	$(K) rollout undo sts/stuck
+	@sleep 10
+	@echo "# 10 s after the undo: still the broken image"
+	$(K) get pods -l app=stuck -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[0].image,WAITING:.status.containerStatuses[0].state.waiting.reason'
+	$(K) delete pod stuck-1
+	$(K) wait --for=create pod/stuck-1 --timeout=30s
+	$(READY) pod/stuck-1
+	$(K) get pods -l app=stuck -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[0].image,WAITING:.status.containerStatuses[0].state.waiting.reason'
+
+sts-orphan:         ## re-create a StatefulSet around running pods; a new template size skips old claims
+	@$(RESET) -f $(M)/09-sts-orphan.yaml
+	@$(RESET) pvc data-orphan-0 data-orphan-1
+	$(K) apply -f $(M)/09-sts-orphan.yaml
+	$(K) rollout status sts/orphan --timeout=90s
+	@echo "# editing the size in place is refused"
+	-sed 's/storage: 10Mi/storage: 20Mi/' $(M)/09-sts-orphan.yaml | $(K) apply -f -
+	$(K) get pods -l app=orphan -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+	$(K) delete sts orphan --cascade=orphan
+	sed 's/storage: 10Mi/storage: 20Mi/' $(M)/09-sts-orphan.yaml | $(K) apply -f -
+	$(K) wait --for=jsonpath='{.status.readyReplicas}'=2 sts/orphan --timeout=30s
+	@echo "# same UIDs: adopted, not restarted. The claims are still 10Mi"
+	$(K) get pods -l app=orphan -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+	$(K) get pvc data-orphan-0 data-orphan-1
+
+PSQL := $(K) exec postgres-0 -- psql -U postgres -d todos -c
+# Through the pod IP, because the image trusts local connections without a password.
+PG_LOGIN = $(K) exec postgres-0 -- sh -c 'PGPASSWORD=$(1) psql -h $$(hostname -i) -U postgres -d todos -c "select * from todos"'
+sts-postgres:       ## a row survives the pod; reinstalling with a new password keeps the old one
+	@$(RESET) -f $(M)/09-sts-postgres.yaml
+	@$(RESET) pvc data-postgres-0
+	$(K) apply -f $(M)/09-sts-postgres.yaml
+	$(K) rollout status sts/postgres --timeout=120s
+	$(PSQL) 'create table todos (id serial primary key, text text)'
+	$(PSQL) "insert into todos (text) values ('learn volumes')"
+	$(K) delete pod postgres-0
+	$(K) wait --for=create pod/postgres-0 --timeout=30s
+	$(READY) pod/postgres-0
+	$(PSQL) 'select * from todos'
+	@echo "# reinstall with another password; the claim stays"
+	$(K) delete sts/postgres secret/postgres
+	$(K) wait --for=delete pod/postgres-0 --timeout=60s
+	sed 's/first-password/second-password/' $(M)/09-sts-postgres.yaml | $(K) apply -f -
+	$(K) wait --for=create pod/postgres-0 --timeout=30s
+	$(READY) pod/postgres-0
+	$(K) logs postgres-0 | grep 'Skipping initialization'
+	-$(call PG_LOGIN,second-password)
+	$(call PG_LOGIN,first-password)
+	@echo "# change it inside the database"
+	$(PSQL) "alter user postgres password 'second-password'"
+	$(call PG_LOGIN,second-password)
 
 ## Sections 10 and 14: permissions, capacity ------------------------------
 PERM_TEST := id; ls -ldn /v/*; for d in /v/*; do touch $$d/f 2>/dev/null && echo "$$d ok" || echo "$$d DENIED"; done
