@@ -1,0 +1,8 @@
+# The generated ConfigMap gets a hash of its content in its name, so a changed
+# app.conf means a new name, and that means a rollout.
+resources: [deployment.yaml]
+configMapGenerator:
+  - name: cfg-web
+    files: [app.conf]
+    options:
+      labels: { app: cfg-web }   # so the lab can find and delete old ones

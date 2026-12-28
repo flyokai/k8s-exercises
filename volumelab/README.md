@@ -46,6 +46,14 @@ don't depend on each other, except where the table says so.
 | `sts-postgres` | A row survives pod deletion; reinstalling with a new password keeps the old one | [09-sts-postgres](manifests/09-sts-postgres.yaml) | 9 |
 | `permissions` | UID 65532 writing to five volume types, without and with `fsGroup` | [volumes](manifests/10-permissions-volumes.yaml), [without](manifests/10-permissions-nofsgroup.yaml), [with](manifests/10-permissions-fsgroup.yaml) | 10 |
 | `capacity` | 50MB in a 10Mi claim; `emptyDir` limits: evicted, OOMKilled, `No space left` (~1 min) | [11-capacity](manifests/11-capacity.yaml) | 14 |
+| `cfg-mounts` | One ConfigMap and one Secret mounted five ways: all keys, chosen keys, modes, `projected`, `optional`; the mount is read-only | [15-config-mounts](manifests/15-config-mounts.yaml) | 11 |
+| `cfg-update` | An update reaches the directory mount only; a container restart brings it to `subPath` and env vars too | [16-config-update](manifests/16-config-update.yaml) | 11 |
+| `cfg-delay` | How long an update takes when nothing wakes the kubelet (1-3 min) | same | 11 |
+| `cfg-missing` | Missing object, key and `subPath`: the message for each, and what recovers by itself | [17-config-missing](manifests/17-config-missing.yaml) | 11 |
+| `cfg-secret` | A `0400` Secret read by UID 65532, without and with `fsGroup` | [18-config-secret](manifests/18-config-secret.yaml) | 11 |
+| `cfg-watch` | The note's Go `watchConfig` through two updates; a watch on the file dies after the first | [19-config-watch](manifests/19-config-watch.yaml), [configwatch/](configwatch) | 11 |
+| `cfg-kustomize` | A hash in the ConfigMap's name turns a config change into a rollout that can be undone | [20-config-kustomize/](manifests/20-config-kustomize) | 11 |
+| `cfg-limits` | `immutable` refuses edits; the 1 MiB and 256 KiB limits | | 11 |
 | `move` | A volume handed to a new claim in another namespace | [old](manifests/12-move-old.yaml), [new](manifests/12-move-new.yaml) | 16 |
 | `csi-up` | Installs the CSI demo driver and the snapshot controller (~1 min) | [13-csi-classes](manifests/13-csi-classes.yaml) | 12 |
 | `csi` | Snapshot, overwrite, restore, clone. **After `csi-up`** | [source](manifests/13-csi-source.yaml), [snapshot](manifests/13-csi-snapshot.yaml), [copies](manifests/13-csi-copies.yaml) | 12 |
@@ -56,8 +64,9 @@ don't depend on each other, except where the table says so.
 ## Notes
 
 - Some experiments are meant to fail: `Pending`, `FailedMount` and `OOMKilled`
-  are the result. The refused shrink in `expand`, the refused edit in `sts-orphan`
-  and the failed login in `sts-postgres` print `Error ... (ignored)`.
+  are the result. The refused shrink in `expand`, the refused edit in `sts-orphan`,
+  the failed login in `sts-postgres`, the write in `cfg-mounts` and the refusals in
+  `cfg-limits` print `Error ... (ignored)`.
 - `csi-up` downloads two official `kubernetes-csi` repositories into `.cache/`
   (git-ignored) and runs the driver's own `deploy.sh`. Both are pinned to the
   commits used for the note.

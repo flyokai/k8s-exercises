@@ -24,7 +24,8 @@ SNAP_REV  := e28f8763af9863f09b39828ce25228f4dbc43581
 	anatomy subpath hidden seed binding affinity nodename recover \
 	access-modes protection rollout statefulset permissions capacity move \
 	sts-order sts-stuck sts-orphan sts-postgres \
-	csi-up csi expand immediate-trap atomicwrite
+	csi-up csi expand immediate-trap atomicwrite \
+	cfg-mounts cfg-update cfg-delay cfg-missing cfg-secret cfg-watch cfg-kustomize cfg-limits
 
 help:               ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 20
@@ -281,6 +282,104 @@ capacity:           ## 50MB into a 10Mi claim; emptyDir: evicted, OOMKilled, ENO
 	$(K) get pod cap-oom -o jsonpath='cap-oom: {.status.containerStatuses[0].state.terminated.reason}{"\n"}'
 	$(K) logs cap-enospc
 	$(K) get pod cap-evict -o jsonpath='cap-evict: {.status.reason}: {.status.message}{"\n"}'
+
+## Section 11: ConfigMap and Secret volumes -------------------------------
+# A changed ConfigMap doesn't wake the kubelet, but a changed pod does.
+POKE := $(K) annotate --overwrite pod
+
+cfg-mounts:         ## all keys, chosen keys, modes, projected, optional; the mount is read-only
+	@$(RESET) -f $(M)/15-config-mounts.yaml
+	$(K) apply -f $(M)/15-config-mounts.yaml
+	$(READY) pod/cfg-mounts
+	$(K) exec cfg-mounts -- sh -c 'for d in all some sec merged maybe; do echo "== /$$d"; ls -laR /$$d; done'
+	-$(K) exec cfg-mounts -- sh -c 'echo x > /all/app.conf'
+
+cfg-update:         ## directory mount, subPath and env var after an update, then after a container restart
+	@$(RESET) -f $(M)/16-config-update.yaml
+	$(K) apply -f $(M)/16-config-update.yaml
+	$(READY) pod/cfg-update
+	$(K) patch configmap cfg-update -p '{"data":{"app.conf":"v2"}}'
+	$(POKE) cfg-update poke=$$(date +%s)
+	@for i in $$(seq 60); do [ "$$($(K) exec cfg-update -- cat /cfg/app.conf)" = v2 ] && break; sleep 2; done
+	$(K) exec cfg-update -- sh -c 'echo "running: file=$$(cat /cfg/app.conf) subPath=$$(cat /sub/app.conf) env=$$E"'
+	@echo "# restart the container, not the pod"
+	$(K) exec cfg-update -- kill -TERM 1
+	$(K) wait --for=jsonpath='{.status.containerStatuses[0].restartCount}'=1 pod/cfg-update --timeout=30s
+	$(READY) pod/cfg-update
+	$(K) logs cfg-update
+
+cfg-delay:          ## how long an update takes without a poke (two updates, 1-3 min)
+	@$(RESET) -f $(M)/16-config-update.yaml
+	$(K) apply -f $(M)/16-config-update.yaml
+	$(READY) pod/cfg-update
+	@for v in a b; do t=$$(date +%s); $(K) patch configmap cfg-update -p "{\"data\":{\"app.conf\":\"$$v\"}}" >/dev/null; \
+	$(K) exec cfg-update -- timeout 150 sh -c "until [ \"\$$(cat /cfg/app.conf)\" = $$v ]; do sleep 0.5; done" || exit 1; \
+	echo "update $$v: $$(($$(date +%s) - t)) s"; done
+
+cfg-missing:        ## missing object, key and subPath; what recovers once the object exists
+	@$(RESET) -f $(M)/17-config-missing.yaml
+	@$(RESET) configmap cfg-later
+	$(K) apply -f $(M)/17-config-missing.yaml
+	$(READY) pod/cfg-miss-optional
+	$(K) wait --for=jsonpath='{.status.phase}'=Failed pod/cfg-miss-subpath --timeout=60s
+	@sleep 3
+	$(K) get pod cfg-miss-volume cfg-miss-env cfg-miss-key cfg-miss-subpath cfg-miss-optional
+	$(EVENTS) | grep -E '^(FailedMount|Failed) +cfg-miss'
+	$(K) logs cfg-miss-subpath
+	@echo "# create the ConfigMap: volume and env recover, optional gets its file"
+	$(K) create configmap cfg-later --from-literal=a=1
+	$(READY) pod/cfg-miss-volume pod/cfg-miss-env
+	$(POKE) cfg-miss-optional poke=$$(date +%s)
+	@sleep 3
+	$(K) exec cfg-miss-optional -- ls /v
+
+cfg-secret:         ## a 0400 Secret read by uid 65532, without and with fsGroup
+	@$(RESET) -f $(M)/18-config-secret.yaml
+	$(K) apply -f $(M)/18-config-secret.yaml
+	$(READY) pod/cfg-secret-nofsgroup pod/cfg-secret-fsgroup
+	@echo "# without fsGroup"; $(K) logs cfg-secret-nofsgroup
+	@echo "# with fsGroup: 65532"; $(K) logs cfg-secret-fsgroup
+
+cfg-watch:          ## the note's Go watcher through two updates; watching the directory vs the file
+	@mkdir -p .cache
+	cd configwatch && CGO_ENABLED=0 go build -o ../.cache/configwatch .
+	@$(RESET) -f $(M)/19-config-watch.yaml
+	$(K) apply -f $(M)/19-config-watch.yaml
+	$(READY) pod/cfg-watch
+	$(K) cp .cache/configwatch cfg-watch:/tmp/configwatch -c go
+	@$(K) exec cfg-watch -c go -- timeout 20 /tmp/configwatch & \
+	sleep 3; for v in v2 v3; do \
+	$(K) patch configmap cfg-watch -p "{\"data\":{\"app.conf\":\"$$v\"}}"; sleep 1; \
+	$(POKE) cfg-watch poke=$$v; sleep 5; done; wait
+	@echo "# directory: n created, y renamed to, m renamed from, d deleted"; $(K) logs cfg-watch -c dir
+	@echo "# file: e metadata, x gone. Nothing for v3"; $(K) logs cfg-watch -c file
+
+cfg-kustomize:      ## a hashed ConfigMap name: a config change rolls out, and undo brings it back
+	@$(RESET) deployment/cfg-web
+	@$(RESET) configmap -l app=cfg-web
+	@rm -rf .cache/kustomize && mkdir -p .cache && cp -R $(M)/20-config-kustomize .cache/kustomize
+	$(K) apply -k .cache/kustomize
+	$(K) rollout status deploy/cfg-web --timeout=60s
+	echo color=green > .cache/kustomize/app.conf
+	$(K) apply -k .cache/kustomize
+	$(K) rollout status deploy/cfg-web --timeout=60s
+	$(K) get configmap -l app=cfg-web
+	$(K) exec deploy/cfg-web -- cat /etc/web/app.conf
+	$(K) rollout undo deploy/cfg-web
+	$(K) rollout status deploy/cfg-web --timeout=60s
+	$(K) exec deploy/cfg-web -- cat /etc/web/app.conf
+
+cfg-limits:         ## immutable refuses edits; 1 MiB per object, 256 KiB with plain apply
+	@$(RESET) configmap cfg-frozen cfg-mid cfg-big
+	@mkdir -p .cache
+	$(K) create configmap cfg-frozen --from-literal=a=1
+	$(K) patch configmap cfg-frozen -p '{"immutable":true}'
+	-$(K) patch configmap cfg-frozen -p '{"data":{"a":"2"}}'
+	@head -c 1100000 /dev/zero | tr '\0' a > .cache/big.txt; head -c 300000 .cache/big.txt > .cache/mid.txt
+	-$(K) create configmap cfg-big --from-file=.cache/big.txt
+	@$(K) create configmap cfg-mid --from-file=.cache/mid.txt --dry-run=client -o yaml > .cache/mid.yaml
+	-$(K) apply -f .cache/mid.yaml
+	$(K) apply --server-side -f .cache/mid.yaml
 
 ## Section 16: recipes ----------------------------------------------------
 move:               ## hand a volume to a new claim in another namespace, data intact
