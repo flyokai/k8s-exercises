@@ -20,19 +20,15 @@ spec:
             claimName: todo-app-claim
       containers:
         - name: todo-app
-          image: todo-app:2.2
+          image: todo-app:2.6
           # Image is loaded into the k3d nodes with `k3d image import`, not pulled from a registry.
           imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: todo-app-config
           env:
             - name: PORT
               value: "3000"
-            - name: IMAGE_PATH
-              value: /usr/src/app/files/image.jpg
-            - name: IMAGE_TTL
-              value: 10m
-            # todo-backend's Service, resolved by the cluster DNS (exercise 2.2).
-            - name: TODO_BACKEND_URL
-              value: http://todo-backend-svc:2345/todos
           ports:
             - containerPort: 3000
           volumeMounts:

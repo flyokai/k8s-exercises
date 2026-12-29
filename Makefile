@@ -3,8 +3,8 @@
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.5
-TODO_TAG ?= 2.2
-BACKEND_TAG ?= 2.2
+TODO_TAG ?= 2.6
+BACKEND_TAG ?= 2.6
 PING_TAG ?= 2.1
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
@@ -21,6 +21,10 @@ TODO_HOST ?= todo.localhost
 VOLUME_NODE ?= k3d-$(CLUSTER)-agent-0
 # Local stand-in for the persistent volume: todo-run caches its image here (git-ignored).
 LOCAL_FILES ?= $(CURDIR)/.files
+# Configuration for todo-run and backend-run; the cluster uses the ConfigMaps (exercise 2.6).
+IMAGE_URL ?= https://picsum.photos/1200
+IMAGE_TTL ?= 10m
+MAX_TODO_LENGTH ?= 140
 
 .PHONY: cluster cluster-delete namespaces volumes volumes-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
@@ -88,7 +92,8 @@ log-delete:
 
 ## todo-app (project) ----------------------------------------------------
 todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg; todos from backend-run on port 3002
-	PORT=$(TODO_PORT) TODO_BACKEND_URL=http://localhost:3002/todos IMAGE_PATH=$(LOCAL_FILES)/image.jpg go run ./todo-app
+	PORT=$(TODO_PORT) TODO_BACKEND_URL=http://localhost:3002/todos IMAGE_PATH=$(LOCAL_FILES)/image.jpg \
+		IMAGE_URL=$(IMAGE_URL) IMAGE_TTL=$(IMAGE_TTL) MAX_TODO_LENGTH=$(MAX_TODO_LENGTH) go run ./todo-app
 
 todo-build:         ## build image (context = repo root)
 	docker build -f todo-app/Dockerfile -t todo-app:$(TODO_TAG) .
@@ -96,7 +101,7 @@ todo-build:         ## build image (context = repo root)
 todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
-todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12, 2.4)
+todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12, 2.4, 2.6)
 	$(PROJECT_KUBECTL) apply -f todo-app/manifests/
 	$(PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 
@@ -121,7 +126,7 @@ todo-delete:
 
 ## todo-backend (project) ------------------------------------------------
 backend-run:        ## run locally on port 3002
-	PORT=3002 go run ./todo-backend
+	PORT=3002 MAX_TODO_LENGTH=$(MAX_TODO_LENGTH) go run ./todo-backend
 
 backend-build:      ## build image (context = repo root)
 	docker build -f todo-backend/Dockerfile -t todo-backend:$(BACKEND_TAG) .
@@ -129,7 +134,7 @@ backend-build:      ## build image (context = repo root)
 backend-import: backend-build
 	k3d image import todo-backend:$(BACKEND_TAG) -c $(CLUSTER)
 
-backend-deploy: backend-import namespaces  ## deployment + ClusterIP service (exercises 2.2, 2.4)
+backend-deploy: backend-import namespaces  ## deployment + ClusterIP service (exercises 2.2, 2.4, 2.6)
 	$(PROJECT_KUBECTL) apply -f todo-backend/manifests/
 	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 

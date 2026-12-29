@@ -1,0 +1,14 @@
+# Configuration of todo-app (exercise 2.6), loaded as env variables with envFrom.
+# PORT is in the deployment, next to the containerPort it has to match.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: project
+  name: todo-app-config
+data:
+  IMAGE_PATH: /usr/src/app/files/image.jpg   # on the volume mounted by the deployment
+  IMAGE_URL: https://picsum.photos/1200
+  IMAGE_TTL: 10m
+  # todo-backend's Service, resolved by the cluster DNS (exercise 2.2).
+  TODO_BACKEND_URL: http://todo-backend-svc:2345/todos
+  MAX_TODO_LENGTH: "140"                     # keep equal to todo-backend-config

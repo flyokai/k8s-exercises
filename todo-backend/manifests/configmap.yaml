@@ -1,0 +1,9 @@
+# Configuration of todo-backend (exercise 2.6), loaded as env variables with envFrom.
+# PORT is in the deployment, next to the containerPort it has to match.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: project
+  name: todo-backend-config
+data:
+  MAX_TODO_LENGTH: "140"   # keep equal to todo-app-config

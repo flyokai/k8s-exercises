@@ -28,6 +28,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.3 Keep them separated | [namespaces](namespaces), [log-output](log-output), [ping-pong](ping-pong) | `2.3` |
 | 2.4 The project, step 9 | [namespaces](namespaces), [todo-app](todo-app), [todo-backend](todo-backend), [volumes](volumes) | `2.4` |
 | 2.5 Documentation and ConfigMaps | [log-output](log-output) | `2.5` |
+| 2.6 The project, step 10 | [todo-app](todo-app), [todo-backend](todo-backend) | `2.6` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -158,7 +159,7 @@ Ping / Pongs: 4
 
 ## todo-app
 
-Web server; port chosen with the `PORT` env var (default `3000`, set to `3000` in
+Web server; port chosen with the `PORT` env var (set to `3000` in
 the manifest). Logs `Server started in port NNNN` on start. `GET /` returns
 the project page ([todo-app/index.html](todo-app/index.html), embedded in the binary).
 
@@ -200,7 +201,7 @@ served by the app at `GET /image`:
   world-writable because the app runs as distroless `nonroot` (uid 65532), and
   applies the PV and claim. `make volumes-delete` removes them; the files stay.
 - The file's modification time is when it was fetched, so its age survives
-  restarts. Within `IMAGE_TTL` (default `10m`) every request gets the same image.
+  restarts. Within `IMAGE_TTL` (`10m`) every request gets the same image.
 - Once the image is older than that, it is served one more time while a new one
   downloads in the background, and the next request gets the new image. If the
   download fails, the old image stays.
@@ -212,7 +213,8 @@ served by the app at `GET /image`:
   downloading it again.
 
 To try the refresh quickly, set `IMAGE_TTL` to something short, for example
-`IMAGE_TTL=30s make todo-run` locally, or edit it in the deployment.
+`IMAGE_TTL=30s make todo-run` locally, or edit it in
+`todo-app-config` and run `make todo-restart`.
 
 ### Todo input (1.13)
 
@@ -237,12 +239,28 @@ The page is still rendered on the server; the browser only talks to todo-app:
   in todo-backend and redirects to `/`. An invalid todo gets `400`, and an
   unreachable backend `502`.
 
+### Configuration (2.6)
+
+Neither the project's code nor its Dockerfiles contain ports, URLs or other settings.
+Everything comes from env variables; if one is missing, the app logs its name and exits.
+
+| Variable | Used by | Defined in |
+|---|---|---|
+| `PORT` | both | the deployments, next to `containerPort` |
+| `MAX_TODO_LENGTH` | both | `todo-app-config` and `todo-backend-config`, keep them equal |
+| `IMAGE_PATH`, `IMAGE_URL`, `IMAGE_TTL` | todo-app | `todo-app-config` |
+| `TODO_BACKEND_URL` | todo-app | `todo-app-config` |
+
+The ConfigMaps are in each app's `manifests/configmap.yaml` and loaded with
+`envFrom`. Env variables are read at startup, so after changing a ConfigMap run
+`make todo-restart` or `make backend-restart`. For local runs the Makefile sets them.
+
 Equivalent manual steps:
 
 ```sh
-docker build -f todo-app/Dockerfile -t todo-app:2.2 .
-docker build -f todo-backend/Dockerfile -t todo-backend:2.2 .
-k3d image import todo-app:2.2 todo-backend:2.2 -c k3s-exercise
+docker build -f todo-app/Dockerfile -t todo-app:2.6 .
+docker build -f todo-backend/Dockerfile -t todo-backend:2.6 .
+k3d image import todo-app:2.6 todo-backend:2.6 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f namespaces/
 kubectl apply -f volumes/
@@ -255,7 +273,7 @@ kubectl port-forward -n project deployment/todo-app-dep 3000:3000
 ## todo-backend
 
 Stores the project's todos in memory, so they are lost when the pod restarts.
-`PORT` defaults to `3000`.
+Its configuration is described in [Configuration (2.6)](#configuration-26).
 
 | Endpoint | Request | Response |
 |---|---|---|

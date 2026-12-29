@@ -5,7 +5,8 @@
 //	GET  /todos  -> 200 [{"id":1,"content":"..."}]
 //	POST /todos  <- {"content":"..."}  -> 201 {"id":1,"content":"..."}
 //
-// Port comes from PORT (default 3000).
+// PORT and the longest todo accepted, MAX_TODO_LENGTH, are required env variables
+// (exercise 2.6).
 package main
 
 import (
@@ -23,9 +24,6 @@ import (
 	"time"
 	"unicode/utf8"
 )
-
-// maxTodoLen is the longest todo accepted, in characters.
-const maxTodoLen = 140
 
 type todo struct {
 	ID      int    `json:"id"`
@@ -61,7 +59,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-func newHandler(s *store) http.Handler {
+// newHandler accepts todos of up to maxTodoLen characters.
+func newHandler(s *store, maxTodoLen int) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /todos", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.list())
@@ -91,11 +90,9 @@ func newHandler(s *store) http.Handler {
 }
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3000"
-	}
-	srv := &http.Server{Addr: ":" + port, Handler: newHandler(&store{}), ReadHeaderTimeout: 5 * time.Second}
+	port := mustEnv("PORT")
+	maxTodoLen := mustPositiveInt("MAX_TODO_LENGTH")
+	srv := &http.Server{Addr: ":" + port, Handler: newHandler(&store{}, maxTodoLen), ReadHeaderTimeout: 5 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

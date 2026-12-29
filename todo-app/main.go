@@ -1,13 +1,16 @@
 // Command todo-app is the course project web server (DevOps with Kubernetes).
 //
-// Since exercise 1.12 the page shows a random picture from Lorem Picsum. It is
-// cached at IMAGE_PATH, on a persistent volume, and replaced after IMAGE_TTL
-// (default 10m). POST /shutdown stops the server so the container restart can be
-// tested; Kubernetes starts it again and the cached image is still there.
+// Since exercise 1.12 the page shows a random picture from IMAGE_URL. It is
+// cached at IMAGE_PATH, on a persistent volume, and replaced after IMAGE_TTL.
+// POST /shutdown stops the server so the container restart can be tested;
+// Kubernetes starts it again and the cached image is still there.
 //
-// Since exercise 1.13 the page has a todo input (at most 140 characters) and a
-// send button. Since exercise 2.2 the todos live in todo-backend, reached at
-// TODO_BACKEND_URL: GET / renders the list and POST /todos creates a todo.
+// Since exercise 1.13 the page has a todo input (at most MAX_TODO_LENGTH
+// characters) and a send button. Since exercise 2.2 the todos live in
+// todo-backend, reached at TODO_BACKEND_URL: GET / renders the list and
+// POST /todos creates a todo.
+//
+// All configuration comes from env variables, which are required (exercise 2.6).
 package main
 
 import (
@@ -23,45 +26,23 @@ import (
 	"time"
 )
 
-const (
-	defaultPort      = "3000"
-	defaultImagePath = "/usr/src/app/files/image.jpg"
-	defaultImageURL  = "https://picsum.photos/1200"
-	defaultImageTTL  = 10 * time.Minute
-	defaultTodosURL  = "http://todo-backend-svc:2345/todos"
-)
-
-// maxTodoLen is the longest todo the input accepts.
-const maxTodoLen = 140
-
 //go:embed index.html
 var files embed.FS
 
 var indexTmpl = template.Must(template.ParseFS(files, "index.html"))
 
-func getenv(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
-}
-
 func main() {
-	port := getenv("PORT", defaultPort)
-	ttl := defaultImageTTL
-	if v := os.Getenv("IMAGE_TTL"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			log.Fatalf("IMAGE_TTL: %v", err)
-		}
-		ttl = d
+	port := mustEnv("PORT")
+	ttl, err := time.ParseDuration(mustEnv("IMAGE_TTL"))
+	if err != nil {
+		log.Fatalf("IMAGE_TTL: %v", err)
 	}
-	images, err := newImageCache(getenv("IMAGE_PATH", defaultImagePath), getenv("IMAGE_URL", defaultImageURL), ttl)
+	maxTodoLen := mustPositiveInt("MAX_TODO_LENGTH") // longest todo the input accepts
+	backend := newTodoClient(mustEnv("TODO_BACKEND_URL"))
+	images, err := newImageCache(mustEnv("IMAGE_PATH"), mustEnv("IMAGE_URL"), ttl)
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	backend := newTodoClient(getenv("TODO_BACKEND_URL", defaultTodosURL))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
