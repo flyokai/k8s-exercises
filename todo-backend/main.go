@@ -1,6 +1,6 @@
 // Command todo-backend stores the todos of the course project (DevOps with
-// Kubernetes, exercise 2.2). They are kept in memory, so they are lost when the
-// pod restarts.
+// Kubernetes, exercise 2.2). They are kept in Postgres (exercise 2.8), configured by the
+// PG* env variables.
 //
 //	GET  /todos  -> 200 [{"id":1,"content":"..."}]
 //	POST /todos  <- {"content":"..."}  -> 201 {"id":1,"content":"..."}
@@ -19,10 +19,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"k8s-exercises/internal/pg"
 )
 
 type todo struct {
@@ -30,25 +34,33 @@ type todo struct {
 	Content string `json:"content"`
 }
 
-// store is an in-memory todo list, oldest first.
+// schema creates the todos table unless it exists.
+const schema = `
+CREATE TABLE IF NOT EXISTS todos (
+	id         int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	content    text NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now()
+)`
+
+// store keeps the todos in Postgres.
 type store struct {
-	mu    sync.RWMutex
-	todos []todo
+	db *pgxpool.Pool
 }
 
-func (s *store) list() []todo {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// list returns all todos, oldest first.
+func (s *store) list(ctx context.Context) ([]todo, error) {
+	rows, err := s.db.Query(ctx, "SELECT id, content FROM todos ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
 	// Never nil, so an empty list is encoded as [] and not null.
-	return append([]todo{}, s.todos...)
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[todo])
 }
 
-func (s *store) add(content string) todo {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := todo{ID: len(s.todos) + 1, Content: content}
-	s.todos = append(s.todos, t)
-	return t
+func (s *store) add(ctx context.Context, content string) (todo, error) {
+	t := todo{Content: content}
+	err := s.db.QueryRow(ctx, "INSERT INTO todos (content) VALUES ($1) RETURNING id", content).Scan(&t.ID)
+	return t, err
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -63,7 +75,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func newHandler(s *store, maxTodoLen int) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /todos", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, s.list())
+		todos, err := s.list(r.Context())
+		if err != nil {
+			log.Printf("list todos: %v", err)
+			http.Error(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, todos)
 	})
 	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -82,7 +100,12 @@ func newHandler(s *store, maxTodoLen int) http.Handler {
 			http.Error(w, fmt.Sprintf("todo is longer than %d characters", maxTodoLen), http.StatusBadRequest)
 			return
 		}
-		t := s.add(content)
+		t, err := s.add(r.Context(), content)
+		if err != nil {
+			log.Printf("create todo: %v", err)
+			http.Error(w, "database error", http.StatusInternalServerError)
+			return
+		}
 		log.Printf("Created todo %d", t.ID)
 		writeJSON(w, http.StatusCreated, t)
 	})
@@ -92,10 +115,16 @@ func newHandler(s *store, maxTodoLen int) http.Handler {
 func main() {
 	port := mustEnv("PORT")
 	maxTodoLen := mustPositiveInt("MAX_TODO_LENGTH")
-	srv := &http.Server{Addr: ":" + port, Handler: newHandler(&store{}, maxTodoLen), ReadHeaderTimeout: 5 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	db, err := pg.Connect(ctx, schema)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	srv := &http.Server{Addr: ":" + port, Handler: newHandler(&store{db}, maxTodoLen), ReadHeaderTimeout: 5 * time.Second}
 
 	go func() {
 		<-ctx.Done()

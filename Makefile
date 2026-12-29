@@ -4,7 +4,7 @@
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
-BACKEND_TAG ?= 2.6
+BACKEND_TAG ?= 2.8
 PING_TAG ?= 2.7
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
@@ -29,7 +29,7 @@ MAX_TODO_LENGTH ?= 140
 .PHONY: cluster cluster-delete namespaces volumes volumes-delete db-run \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
-	backend-run backend-build backend-import backend-deploy backend-restart backend-logs backend-delete \
+	backend-run backend-build backend-import backend-secret backend-deploy backend-restart backend-logs backend-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
@@ -58,7 +58,7 @@ volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim po
 ## Local database -------------------------------------------------------
 # Throwaway Postgres for local runs only; the password protects nothing.
 LOCAL_DB_ENV := PGHOST=localhost PGPORT=5433 PGUSER=postgres PGPASSWORD=local PGDATABASE=postgres
-db-run:             ## Postgres in Docker on localhost:5433 for ping-run; the data is lost on exit
+db-run:             ## Postgres in Docker on localhost:5433 for ping-run and backend-run; the data is lost on exit
 	docker run --rm --name k8s-exercises-db -e POSTGRES_PASSWORD=local -p 127.0.0.1:5433:5432 postgres:18.1-alpine
 
 ## log-output ------------------------------------------------------------
@@ -131,8 +131,8 @@ todo-delete:
 	$(PROJECT_KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
 
 ## todo-backend (project) ------------------------------------------------
-backend-run:        ## run locally on port 3002
-	PORT=3002 MAX_TODO_LENGTH=$(MAX_TODO_LENGTH) go run ./todo-backend
+backend-run:        ## run locally on port 3002 (needs db-run)
+	$(LOCAL_DB_ENV) PORT=3002 MAX_TODO_LENGTH=$(MAX_TODO_LENGTH) go run ./todo-backend
 
 backend-build:      ## build image (context = repo root)
 	docker build -f todo-backend/Dockerfile -t todo-backend:$(BACKEND_TAG) .
@@ -140,18 +140,24 @@ backend-build:      ## build image (context = repo root)
 backend-import: backend-build
 	k3d image import todo-backend:$(BACKEND_TAG) -c $(CLUSTER)
 
-backend-deploy: backend-import namespaces  ## deployment + ClusterIP service (exercises 2.2, 2.4, 2.6)
+# Created once, like ping-secret.
+backend-secret: namespaces  ## random database password in the Secret todo-backend-db, unless it exists (2.8)
+	@$(PROJECT_KUBECTL) get secret todo-backend-db >/dev/null 2>&1 || \
+		$(PROJECT_KUBECTL) create secret generic todo-backend-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
+
+backend-deploy: backend-import backend-secret  ## Postgres + deployment + ClusterIP service (exercises 2.2, 2.4, 2.6, 2.8)
 	$(PROJECT_KUBECTL) apply -f todo-backend/manifests/
+	$(PROJECT_KUBECTL) rollout status statefulset/todo-backend-db
 	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 
-backend-restart:    ## the in-memory todos are lost
+backend-restart:
 	$(PROJECT_KUBECTL) rollout restart deployment/todo-backend-dep
 	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 
 backend-logs:
 	$(PROJECT_KUBECTL) logs -f deployment/todo-backend-dep
 
-backend-delete:
+backend-delete:     ## the Secret and the database volume stay
 	$(PROJECT_KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------

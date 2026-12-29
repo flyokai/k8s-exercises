@@ -4,7 +4,7 @@ metadata:
   namespace: project
   name: todo-backend-dep
 spec:
-  replicas: 1   # todos are in memory, so every replica would have its own list
+  replicas: 1
   selector:
     matchLabels:
       app: todo-backend
@@ -15,14 +15,21 @@ spec:
     spec:
       containers:
         - name: todo-backend
-          image: todo-backend:2.6
+          image: todo-backend:2.8
           # Image is loaded into the k3d nodes with `k3d image import`, not pulled from a registry.
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
                 name: todo-backend-config
+            - secretRef:
+                name: todo-backend-db   # PGPASSWORD (exercise 2.8)
           env:
             - name: PORT
               value: "3000"
           ports:
             - containerPort: 3000
+          # The app starts listening once it has reached the database.
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 3

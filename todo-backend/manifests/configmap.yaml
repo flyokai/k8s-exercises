@@ -1,4 +1,5 @@
 # Configuration of todo-backend (exercise 2.6), loaded as env variables with envFrom.
+# The database password is in the Secret todo-backend-db, created by `make backend-secret`.
 # PORT is in the deployment, next to the containerPort it has to match.
 apiVersion: v1
 kind: ConfigMap
@@ -7,3 +8,8 @@ metadata:
   name: todo-backend-config
 data:
   MAX_TODO_LENGTH: "140"   # keep equal to todo-app-config
+  # Database (exercise 2.8); postgres.yaml uses the user and database name too.
+  PGHOST: todo-backend-db-svc
+  PGPORT: "5432"
+  PGUSER: todos
+  PGDATABASE: todos

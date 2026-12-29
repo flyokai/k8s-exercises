@@ -30,6 +30,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.5 Documentation and ConfigMaps | [log-output](log-output) | `2.5` |
 | 2.6 The project, step 10 | [todo-app](todo-app), [todo-backend](todo-backend) | `2.6` |
 | 2.7 Stateful applications | [ping-pong](ping-pong) | `2.7` |
+| 2.8 The project, step 11 | [todo-backend](todo-backend) | `2.8` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -251,6 +252,8 @@ Everything comes from env variables; if one is missing, the app logs its name an
 | `MAX_TODO_LENGTH` | both | `todo-app-config` and `todo-backend-config`, keep them equal |
 | `IMAGE_PATH`, `IMAGE_URL`, `IMAGE_TTL` | todo-app | `todo-app-config` |
 | `TODO_BACKEND_URL` | todo-app | `todo-app-config` |
+| `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` | todo-backend and its Postgres | `todo-backend-config` |
+| `PGPASSWORD` | todo-backend and its Postgres | Secret `todo-backend-db`, not in git |
 
 The ConfigMaps are in each app's `manifests/configmap.yaml` and loaded with
 `envFrom`. Env variables are read at startup, so after changing a ConfigMap run
@@ -260,11 +263,12 @@ Equivalent manual steps:
 
 ```sh
 docker build -f todo-app/Dockerfile -t todo-app:2.6 .
-docker build -f todo-backend/Dockerfile -t todo-backend:2.6 .
-k3d image import todo-app:2.6 todo-backend:2.6 -c k3s-exercise
+docker build -f todo-backend/Dockerfile -t todo-backend:2.8 .
+k3d image import todo-app:2.6 todo-backend:2.8 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f namespaces/
 kubectl apply -f volumes/
+kubectl create secret generic todo-backend-db -n project --from-literal=PGPASSWORD=$(openssl rand -hex 24)
 kubectl apply -f todo-backend/manifests/
 kubectl apply -f todo-app/manifests/
 kubectl logs -n project -f deployment/todo-app-dep
@@ -273,7 +277,7 @@ kubectl port-forward -n project deployment/todo-app-dep 3000:3000
 
 ## todo-backend
 
-Stores the project's todos in memory, so they are lost when the pod restarts.
+Stores the project's todos in Postgres.
 Its configuration is described in [Configuration (2.6)](#configuration-26).
 
 | Endpoint | Request | Response |
@@ -285,10 +289,21 @@ Its configuration is described in [Configuration (2.6)](#configuration-26).
 Ingress, so only pods in the cluster can reach it.
 
 ```sh
-make backend-run              # local: port 3002 (todo-run uses it)
-make backend-deploy           # build image, k3d image import, kubectl apply -f todo-backend/manifests
+make backend-run              # local: port 3002 (todo-run uses it), needs db-run
+make backend-deploy           # build image, k3d image import, create the db Secret, apply todo-backend/manifests
 make backend-logs
 ```
+
+### Todos in Postgres (2.8)
+
+The setup is the same as for [ping-pong](#counter-in-postgres-27): a StatefulSet
+`todo-backend-db` with one replica
+([todo-backend/manifests/postgres.yaml](todo-backend/manifests/postgres.yaml)), a
+headless Service, and a volume from `volumeClaimTemplates`. The settings are in
+`todo-backend-config` and the password in the Secret `todo-backend-db`, which
+`make backend-deploy` creates the first time.
+
+The todos survive restarts of both pods and `make backend-delete`.
 
 ## ping-pong
 
