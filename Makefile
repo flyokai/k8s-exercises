@@ -4,7 +4,7 @@
 CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
-BACKEND_TAG ?= 2.8
+BACKEND_TAG ?= 2.10
 REMINDER_TAG ?= 2.9
 PING_TAG ?= 2.7
 TODO_PORT ?= 3000
@@ -32,6 +32,7 @@ MAX_TODO_LENGTH ?= 140
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	backend-run backend-build backend-import backend-secret backend-deploy backend-restart backend-logs backend-delete \
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
+	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
@@ -184,6 +185,41 @@ reminder-logs:      ## logs of the jobs that are still kept
 
 reminder-delete:
 	$(PROJECT_KUBECTL) delete -f todo-reminder/manifests/ --ignore-not-found
+
+## Monitoring (exercise 2.10) --------------------------------------------
+# Helm is built from source into bin/ (git-ignored); HELM=helm uses an installed one.
+HELM_VERSION ?= v4.3.3
+HELM ?= $(CURDIR)/bin/helm
+MON_HELM = $(HELM) --kube-context k3d-$(CLUSTER) --namespace monitoring
+PROM_CHARTS := https://prometheus-community.github.io/helm-charts
+GRAFANA_CHARTS := https://grafana.github.io/helm-charts
+# The grafana chart moved here; the one in grafana.github.io is deprecated.
+GRAFANA_COMMUNITY_CHARTS := https://grafana-community.github.io/helm-charts
+GRAFANA_PORT ?= 3030
+
+$(CURDIR)/bin/helm:
+	GOBIN=$(CURDIR)/bin go install helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
+
+# Storage first, then the log collector and Grafana, which connect to it.
+monitoring-deploy: $(HELM)  ## Prometheus, Loki, Alloy and Grafana in the namespace monitoring
+	$(MON_HELM) upgrade --install prom prometheus --repo $(PROM_CHARTS) --version 31.3.4 \
+		--create-namespace --values monitoring/prom-values.yaml --wait --timeout 5m
+	$(MON_HELM) upgrade --install loki loki --repo $(GRAFANA_CHARTS) --version 7.8.0 \
+		--values monitoring/loki-values.yaml --wait --timeout 5m
+	$(MON_HELM) upgrade --install k8smon k8s-monitoring --repo $(GRAFANA_CHARTS) --version 4.6.4 \
+		--values monitoring/k8smon-values.yaml --wait --timeout 5m
+	$(MON_HELM) upgrade --install grafana grafana --repo $(GRAFANA_COMMUNITY_CHARTS) --version 15.7.1 \
+		--values monitoring/grafana-values.yaml --wait --timeout 5m
+
+monitoring-status: $(HELM)
+	$(MON_HELM) list
+	$(KUBECTL) get pods,svc,pvc -n monitoring
+
+grafana-forward:    ## Grafana on http://localhost:$(GRAFANA_PORT), login admin / admin
+	$(KUBECTL) port-forward -n monitoring svc/grafana $(GRAFANA_PORT):80
+
+monitoring-delete: $(HELM)  ## uninstall the four releases, with the stored metrics and logs
+	$(MON_HELM) uninstall grafana k8smon loki prom --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
 ping-run:           ## run locally on port 3001 (needs db-run)

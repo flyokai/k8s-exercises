@@ -32,6 +32,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.7 Stateful applications | [ping-pong](ping-pong) | `2.7` |
 | 2.8 The project, step 11 | [todo-backend](todo-backend) | `2.8` |
 | 2.9 The project, step 12 | [todo-reminder](todo-reminder) | `2.9` |
+| 2.10 The project, step 13 | [todo-backend](todo-backend), [monitoring](monitoring) | `2.10` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -264,8 +265,8 @@ Equivalent manual steps:
 
 ```sh
 docker build -f todo-app/Dockerfile -t todo-app:2.6 .
-docker build -f todo-backend/Dockerfile -t todo-backend:2.8 .
-k3d image import todo-app:2.6 todo-backend:2.8 -c k3s-exercise
+docker build -f todo-backend/Dockerfile -t todo-backend:2.10 .
+k3d image import todo-app:2.6 todo-backend:2.10 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f namespaces/
 kubectl apply -f volumes/
@@ -305,6 +306,44 @@ headless Service, and a volume from `volumeClaimTemplates`. The settings are in
 `make backend-deploy` creates the first time.
 
 The todos survive restarts of both pods and `make backend-delete`.
+
+### Request logging (2.10)
+
+todo-backend logs JSON lines: one per request, and one per todo sent to it.
+
+```json
+{"time":"...","level":"INFO","msg":"todo created","id":7,"content":"Learn Go"}
+{"time":"...","level":"WARN","msg":"todo rejected","reason":"todo is longer than 140 characters","length":141,"content":"aaa..."}
+{"time":"...","level":"INFO","msg":"request","method":"POST","path":"/todos","status":400,"duration_ms":0}
+```
+
+The browser enforces the 140 characters too, so use curl to send a longer todo.
+todo-app passes it on, and the backend rejects it with `400`:
+
+```sh
+curl -i -d "content=$(printf 'a%.0s' {1..141})" http://todo.localhost:8084/todos
+```
+
+## Monitoring
+
+Prometheus (metrics), Loki (logs), Alloy (sends the pod logs to Loki) and Grafana run
+in the namespace `monitoring` (2.10). They are Helm charts with pinned versions,
+configured by the values files in [monitoring/](monitoring).
+
+```sh
+make monitoring-deploy        # install or upgrade the four charts
+make monitoring-status
+make grafana-forward          # http://localhost:3030, login admin / admin
+```
+
+`make` builds Helm into the git-ignored `bin/` on first use; add `HELM=helm` to use
+an installed one. Lines logged before Alloy started may be missing from Loki.
+In Grafana, open Explore, select Loki, switch to Code and try:
+
+```
+{namespace="project", container="todo-backend"} | json
+{namespace="project", container="todo-backend"} | json | msg="todo rejected"
+```
 
 ## todo-reminder
 

@@ -1,0 +1,25 @@
+# Loki: logs, one instance storing on its own volume.
+deploymentMode: SingleBinary
+
+singleBinary:
+  replicas: 1
+
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+# The memcached caches reserve several GB of memory; not needed at this size.
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+loki:
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  useTestSchema: true

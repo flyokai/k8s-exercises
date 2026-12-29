@@ -5,6 +5,8 @@
 //	GET  /todos  -> 200 [{"id":1,"content":"..."}]
 //	POST /todos  <- {"content":"..."}  -> 201 {"id":1,"content":"..."}
 //
+// Requests and todos, rejected ones included, are logged as JSON (exercise 2.10).
+//
 // PORT and the longest todo accepted, MAX_TODO_LENGTH, are required env variables
 // (exercise 2.6).
 package main
@@ -15,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -67,7 +70,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("write response: %v", err)
+		slog.Error("write response", "error", err)
 	}
 }
 
@@ -77,7 +80,7 @@ func newHandler(s *store, maxTodoLen int) http.Handler {
 	mux.HandleFunc("GET /todos", func(w http.ResponseWriter, r *http.Request) {
 		todos, err := s.list(r.Context())
 		if err != nil {
-			log.Printf("list todos: %v", err)
+			slog.Error("list todos", "error", err)
 			http.Error(w, "database error", http.StatusInternalServerError)
 			return
 		}
@@ -87,32 +90,41 @@ func newHandler(s *store, maxTodoLen int) http.Handler {
 		var in struct {
 			Content string `json:"content"`
 		}
+		reject := func(reason string) {
+			slog.Warn("todo rejected", "reason", reason,
+				"length", utf8.RuneCountInString(in.Content), "content", in.Content)
+			http.Error(w, reason, http.StatusBadRequest)
+		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+			reject("invalid JSON body")
 			return
 		}
-		content := strings.TrimSpace(in.Content)
+		in.Content = strings.TrimSpace(in.Content)
+		content := in.Content
 		if content == "" {
-			http.Error(w, "todo is empty", http.StatusBadRequest)
+			reject("todo is empty")
 			return
 		}
 		if utf8.RuneCountInString(content) > maxTodoLen {
-			http.Error(w, fmt.Sprintf("todo is longer than %d characters", maxTodoLen), http.StatusBadRequest)
+			reject(fmt.Sprintf("todo is longer than %d characters", maxTodoLen))
 			return
 		}
 		t, err := s.add(r.Context(), content)
 		if err != nil {
-			log.Printf("create todo: %v", err)
+			slog.Error("create todo", "error", err, "content", content)
 			http.Error(w, "database error", http.StatusInternalServerError)
 			return
 		}
-		log.Printf("Created todo %d", t.ID)
+		slog.Info("todo created", "id", t.ID, "content", t.Content)
 		writeJSON(w, http.StatusCreated, t)
 	})
-	return mux
+	return logRequests(mux)
 }
 
 func main() {
+	// The log package writes through this handler too.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
 	port := mustEnv("PORT")
 	maxTodoLen := mustPositiveInt("MAX_TODO_LENGTH")
 

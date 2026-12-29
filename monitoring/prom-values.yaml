@@ -1,0 +1,9 @@
+# Prometheus: metrics, stored locally only.
+alertmanager:
+  enabled: false
+
+prometheus-pushgateway:
+  enabled: false
+
+server:
+  remoteWrite: []
