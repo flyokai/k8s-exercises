@@ -27,6 +27,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.2 The project, step 8 | [todo-backend](todo-backend), [todo-app](todo-app) | `2.2` |
 | 2.3 Keep them separated | [namespaces](namespaces), [log-output](log-output), [ping-pong](ping-pong) | `2.3` |
 | 2.4 The project, step 9 | [namespaces](namespaces), [todo-app](todo-app), [todo-backend](todo-backend), [volumes](volumes) | `2.4` |
+| 2.5 Documentation and ConfigMaps | [log-output](log-output) | `2.5` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -137,6 +138,23 @@ existing cluster:
 ```sh
 kubectl delete pvc/log-output-claim pv/log-output-pv
 ```
+
+### ConfigMap (2.5)
+
+`log-output-config` ([log-output/manifests/configmap.yaml](log-output/manifests/configmap.yaml))
+gives the reader a file and an env variable, which it prints before the usual output:
+
+```
+$ curl http://localhost:8084/
+file content: this text is from file
+env variable: MESSAGE=hello world
+2026-12-29T07:10:30.198Z: 490e41ec-007d-4f4a-a916-23108446b79a
+Ping / Pongs: 4
+```
+
+- `information.txt` is mounted as a volume in `/etc/log-output` and read on every
+  request (`INFO_PATH`), so an edit shows up within a minute or two of applying it.
+- `MESSAGE` is an env variable, so a new value needs `make log-restart`.
 
 ## todo-app
 

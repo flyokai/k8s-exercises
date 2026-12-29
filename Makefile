@@ -2,7 +2,7 @@
 # Images are built locally and loaded into the k3d nodes (no registry); every
 # manifest uses a fixed, non-latest tag with imagePullPolicy: IfNotPresent.
 CLUSTER  ?= k3s-exercise
-LOG_TAG  ?= 2.1
+LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.2
 BACKEND_TAG ?= 2.2
 PING_TAG ?= 2.1
@@ -57,8 +57,9 @@ log-run:            ## run writer + reader locally, sharing a temp file; ping co
 	echo "file: $$f  reader: http://localhost:3000/"; \
 	trap 'pkill -TERM -P "$$w,$$r" 2>/dev/null; kill $$w $$r 2>/dev/null; wait; rm -rf "$$dir"' EXIT; \
 	trap 'exit 130' INT TERM; \
+	echo "this text is from file" > $$dir/information.txt; \
 	FILE_PATH=$$f go run ./log-output/writer & w=$$!; \
-	FILE_PATH=$$f PINGPONG_URL=http://localhost:3001/pings PORT=3000 go run ./log-output/reader & r=$$!; \
+	FILE_PATH=$$f INFO_PATH=$$dir/information.txt MESSAGE="hello world" PINGPONG_URL=http://localhost:3001/pings PORT=3000 go run ./log-output/reader & r=$$!; \
 	wait
 
 log-build:          ## build writer + reader images (context = repo root)
@@ -68,7 +69,7 @@ log-build:          ## build writer + reader images (context = repo root)
 log-import: log-build
 	k3d image import log-output-writer:$(LOG_TAG) log-output-reader:$(LOG_TAG) -c $(CLUSTER)
 
-log-deploy: log-import namespaces  ## two-container deployment + service + ingress (1.3, 1.7, 1.10, 2.1, 2.3)
+log-deploy: log-import namespaces  ## two-container deployment + configmap + service + ingress (1.3, 1.7, 1.10, 2.1, 2.3, 2.5)
 	$(EX_KUBECTL) apply -f log-output/manifests/
 	$(EX_KUBECTL) rollout status deployment/log-output-dep
 

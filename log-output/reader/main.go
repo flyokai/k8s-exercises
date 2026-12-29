@@ -1,7 +1,8 @@
 // Command log-output-reader serves the content of FILE_PATH, written by
 // log-output-writer in the same pod, at GET / (DevOps with Kubernetes, exercise 1.10),
 // followed by the ping-pong request count, fetched over HTTP from PINGPONG_URL
-// (exercise 2.1).
+// (exercise 2.1). The content of the file INFO_PATH and the env variable MESSAGE,
+// both from a ConfigMap, come first (exercise 2.5).
 // Port comes from PORT (default 3000).
 package main
 
@@ -23,6 +24,7 @@ import (
 
 const (
 	defaultPath        = "/usr/src/app/files/log.txt"
+	defaultInfoPath    = "/etc/log-output/information.txt"
 	defaultPingPongURL = "http://ping-pong-svc:2346/pings"
 )
 
@@ -55,6 +57,11 @@ func main() {
 	if path == "" {
 		path = defaultPath
 	}
+	infoPath := os.Getenv("INFO_PATH")
+	if infoPath == "" {
+		infoPath = defaultInfoPath
+	}
+	message := os.Getenv("MESSAGE")
 	pingURL := os.Getenv("PINGPONG_URL")
 	if pingURL == "" {
 		pingURL = defaultPingPongURL
@@ -76,6 +83,13 @@ func main() {
 			http.Error(w, "cannot read log file", http.StatusInternalServerError)
 			return
 		}
+		// Read on every request: the kubelet updates the file when the ConfigMap changes.
+		info, err := os.ReadFile(infoPath)
+		if err != nil {
+			log.Printf("read %s: %v", infoPath, err)
+			http.Error(w, "cannot read information file", http.StatusInternalServerError)
+			return
+		}
 		count, err := pingPongs(r.Context(), pingURL)
 		if err != nil {
 			log.Printf("ping-pong count: %v", err)
@@ -83,7 +97,8 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "%s\nPing / Pongs: %d\n", strings.TrimSpace(string(data)), count)
+		fmt.Fprintf(w, "file content: %s\nenv variable: MESSAGE=%s\n%s\nPing / Pongs: %d\n",
+			strings.TrimSpace(string(info)), message, strings.TrimSpace(string(data)), count)
 	})
 	srv := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
@@ -97,7 +112,7 @@ func main() {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("Server started in port %s, reading %s and %s", port, path, pingURL)
+	log.Printf("Server started in port %s, reading %s, %s and %s", port, path, infoPath, pingURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
