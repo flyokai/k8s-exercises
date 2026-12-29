@@ -10,6 +10,8 @@ TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Namespace of log-output and ping-pong (exercise 2.3); the manifests set it too.
 EX_KUBECTL := $(KUBECTL) -n exercises
+# Namespace of the project: todo-app, todo-backend and their PVC (exercise 2.4).
+PROJECT_KUBECTL := $(KUBECTL) -n project
 # Host port -> port 80 of the k3d load balancer (Traefik ingress controller).
 # 8081/8082 are taken by another local k3d cluster.
 INGRESS_HOST ?= 8084
@@ -36,18 +38,18 @@ cluster-delete:
 	k3d cluster delete $(CLUSTER)
 
 ## Namespaces ------------------------------------------------------------
-namespaces:         ## create the namespaces (exercise 2.3)
+namespaces:         ## create the namespaces (exercises 2.3, 2.4)
 	$(KUBECTL) apply -f namespaces/
 
 ## Storage (cluster-admin side) ------------------------------------------
 # The apps run as distroless nonroot (uid 65532), so the root-owned directory
 # on the node is made world-writable.
-volumes:            ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercise 1.12)
+volumes: namespaces ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercise 1.12)
 	docker exec $(VOLUME_NODE) sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
-	$(KUBECTL) apply -f volumes/
+	$(PROJECT_KUBECTL) apply -f volumes/
 
 volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim policy Retain)
-	$(KUBECTL) delete -f volumes/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -f volumes/ --ignore-not-found
 
 ## log-output ------------------------------------------------------------
 log-run:            ## run writer + reader locally, sharing a temp file; ping count from ping-run on port 3001
@@ -93,19 +95,19 @@ todo-build:         ## build image (context = repo root)
 todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
-todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12)
-	$(KUBECTL) apply -f todo-app/manifests/
-	$(KUBECTL) rollout status deployment/todo-app-dep
+todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12, 2.4)
+	$(PROJECT_KUBECTL) apply -f todo-app/manifests/
+	$(PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 
 todo-restart:
-	$(KUBECTL) rollout restart deployment/todo-app-dep
-	$(KUBECTL) rollout status deployment/todo-app-dep
+	$(PROJECT_KUBECTL) rollout restart deployment/todo-app-dep
+	$(PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 
 todo-logs:
-	$(KUBECTL) logs -f deployment/todo-app-dep
+	$(PROJECT_KUBECTL) logs -f deployment/todo-app-dep
 
 todo-forward:       ## port-forward localhost:$(TODO_PORT) -> pod port 3000 (exercise 1.5)
-	$(KUBECTL) port-forward deployment/todo-app-dep $(TODO_PORT):3000
+	$(PROJECT_KUBECTL) port-forward deployment/todo-app-dep $(TODO_PORT):3000
 
 todo-open:          ## curl the app through the Traefik ingress (exercise 1.8)
 	curl -s http://$(TODO_HOST):$(INGRESS_HOST)/
@@ -114,7 +116,7 @@ todo-crash:         ## POST /shutdown: the container exits and restarts, the cac
 	curl -s -X POST -o /dev/null -w '%{http_code}\n' http://$(TODO_HOST):$(INGRESS_HOST)/shutdown
 
 todo-delete:
-	$(KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
 
 ## todo-backend (project) ------------------------------------------------
 backend-run:        ## run locally on port 3002
@@ -126,19 +128,19 @@ backend-build:      ## build image (context = repo root)
 backend-import: backend-build
 	k3d image import todo-backend:$(BACKEND_TAG) -c $(CLUSTER)
 
-backend-deploy: backend-import  ## deployment + ClusterIP service (exercise 2.2)
-	$(KUBECTL) apply -f todo-backend/manifests/
-	$(KUBECTL) rollout status deployment/todo-backend-dep
+backend-deploy: backend-import namespaces  ## deployment + ClusterIP service (exercises 2.2, 2.4)
+	$(PROJECT_KUBECTL) apply -f todo-backend/manifests/
+	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 
 backend-restart:    ## the in-memory todos are lost
-	$(KUBECTL) rollout restart deployment/todo-backend-dep
-	$(KUBECTL) rollout status deployment/todo-backend-dep
+	$(PROJECT_KUBECTL) rollout restart deployment/todo-backend-dep
+	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 
 backend-logs:
-	$(KUBECTL) logs -f deployment/todo-backend-dep
+	$(PROJECT_KUBECTL) logs -f deployment/todo-backend-dep
 
 backend-delete:
-	$(KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
 ping-run:           ## run locally on port 3001

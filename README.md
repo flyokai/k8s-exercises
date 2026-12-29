@@ -26,29 +26,43 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.1 Connecting pods | [log-output](log-output), [ping-pong](ping-pong) | `2.1` |
 | 2.2 The project, step 8 | [todo-backend](todo-backend), [todo-app](todo-app) | `2.2` |
 | 2.3 Keep them separated | [namespaces](namespaces), [log-output](log-output), [ping-pong](ping-pong) | `2.3` |
+| 2.4 The project, step 9 | [namespaces](namespaces), [todo-app](todo-app), [todo-backend](todo-backend), [volumes](volumes) | `2.4` |
 
-## Namespaces (2.3)
+## Namespaces (2.3, 2.4)
 
-log-output and ping-pong live in the `exercises` namespace, defined in
-[namespaces/exercises.yaml](namespaces/exercises.yaml) and set in the metadata of
-their manifests. The project is still in `default`. `make log-deploy` and
-`make ping-deploy` create the namespace first (`make namespaces`).
+| Namespace | Contents |
+|---|---|
+| `exercises` | log-output, ping-pong (2.3) |
+| `project` | todo-app, todo-backend, `todo-app-claim` (2.4) |
 
-Both apps share the namespace, so log-output still reaches ping-pong at
-`http://ping-pong-svc:2346`. From another namespace the host would be
-`ping-pong-svc.exercises`. The Ingress URLs are unchanged.
+They are defined in [namespaces/](namespaces), and every manifest sets its
+namespace in the metadata. The deploy targets create them first (`make namespaces`).
+`todo-app-pv` has no namespace, because PersistentVolumes belong to the whole cluster.
+
+Apps that call each other share a namespace, so the short Service names
+(`ping-pong-svc`, `todo-backend-svc`) still work. From another namespace the host
+would be, for example, `ping-pong-svc.exercises`. The Ingress URLs are unchanged.
 
 ```sh
 kubectl get all,ingress -n exercises
+kubectl get all,ingress,pvc -n project
 ```
 
 A namespace can't be changed on an existing object, so moving means creating the
 objects again and deleting the old ones:
 
 ```sh
+# 2.3
 kubectl delete -n default deployment/log-output-dep service/log-output-svc ingress/log-output-ingress \
   deployment/ping-pong-dep service/ping-pong-svc ingress/ping-pong-ingress
+# 2.4, before deploying to the new namespace
+kubectl delete -n default deployment/todo-app-dep service/todo-app-svc ingress/todo-app-ingress \
+  deployment/todo-backend-dep service/todo-backend-svc pvc/todo-app-claim
+kubectl delete pv/todo-app-pv
 ```
+
+The PV has to be recreated because it stays reserved for the old claim in
+`default`. Its files stay on the node, so the cached picture survives the move.
 
 ## log-output
 
@@ -212,11 +226,12 @@ docker build -f todo-app/Dockerfile -t todo-app:2.2 .
 docker build -f todo-backend/Dockerfile -t todo-backend:2.2 .
 k3d image import todo-app:2.2 todo-backend:2.2 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
+kubectl apply -f namespaces/
 kubectl apply -f volumes/
 kubectl apply -f todo-backend/manifests/
 kubectl apply -f todo-app/manifests/
-kubectl logs -f deployment/todo-app-dep
-kubectl port-forward deployment/todo-app-dep 3000:3000
+kubectl logs -n project -f deployment/todo-app-dep
+kubectl port-forward -n project deployment/todo-app-dep 3000:3000
 ```
 
 ## todo-backend
