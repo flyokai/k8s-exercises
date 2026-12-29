@@ -8,6 +8,8 @@ BACKEND_TAG ?= 2.2
 PING_TAG ?= 2.1
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
+# Namespace of log-output and ping-pong (exercise 2.3); the manifests set it too.
+EX_KUBECTL := $(KUBECTL) -n exercises
 # Host port -> port 80 of the k3d load balancer (Traefik ingress controller).
 # 8081/8082 are taken by another local k3d cluster.
 INGRESS_HOST ?= 8084
@@ -18,7 +20,7 @@ VOLUME_NODE ?= k3d-$(CLUSTER)-agent-0
 # Local stand-in for the persistent volume: todo-run caches its image here (git-ignored).
 LOCAL_FILES ?= $(CURDIR)/.files
 
-.PHONY: cluster cluster-delete volumes volumes-delete \
+.PHONY: cluster cluster-delete namespaces volumes volumes-delete \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	backend-run backend-build backend-import backend-deploy backend-restart backend-logs backend-delete \
@@ -32,6 +34,10 @@ cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
 
 cluster-delete:
 	k3d cluster delete $(CLUSTER)
+
+## Namespaces ------------------------------------------------------------
+namespaces:         ## create the namespaces (exercise 2.3)
+	$(KUBECTL) apply -f namespaces/
 
 ## Storage (cluster-admin side) ------------------------------------------
 # The apps run as distroless nonroot (uid 65532), so the root-owned directory
@@ -60,22 +66,22 @@ log-build:          ## build writer + reader images (context = repo root)
 log-import: log-build
 	k3d image import log-output-writer:$(LOG_TAG) log-output-reader:$(LOG_TAG) -c $(CLUSTER)
 
-log-deploy: log-import  ## two-container deployment + service + ingress (1.3, 1.7, 1.10, 2.1)
-	$(KUBECTL) apply -f log-output/manifests/
-	$(KUBECTL) rollout status deployment/log-output-dep
+log-deploy: log-import namespaces  ## two-container deployment + service + ingress (1.3, 1.7, 1.10, 2.1, 2.3)
+	$(EX_KUBECTL) apply -f log-output/manifests/
+	$(EX_KUBECTL) rollout status deployment/log-output-dep
 
 log-restart:
-	$(KUBECTL) rollout restart deployment/log-output-dep
-	$(KUBECTL) rollout status deployment/log-output-dep
+	$(EX_KUBECTL) rollout restart deployment/log-output-dep
+	$(EX_KUBECTL) rollout status deployment/log-output-dep
 
 log-logs:           ## follow both containers' logs
-	$(KUBECTL) logs -f deployment/log-output-dep --all-containers --prefix
+	$(EX_KUBECTL) logs -f deployment/log-output-dep --all-containers --prefix
 
 log-open:           ## curl the status endpoint through the Traefik ingress (exercise 1.7)
 	curl -s http://localhost:$(INGRESS_HOST)/
 
 log-delete:
-	$(KUBECTL) delete -f log-output/manifests/ --ignore-not-found
+	$(EX_KUBECTL) delete -f log-output/manifests/ --ignore-not-found
 
 ## todo-app (project) ----------------------------------------------------
 todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg; todos from backend-run on port 3002
@@ -144,19 +150,19 @@ ping-build:         ## build image (context = repo root)
 ping-import: ping-build
 	k3d image import ping-pong:$(PING_TAG) -c $(CLUSTER)
 
-ping-deploy: ping-import  ## deployment + ClusterIP service + /pingpong ingress (1.9, 2.1)
-	$(KUBECTL) apply -f ping-pong/manifests/
-	$(KUBECTL) rollout status deployment/ping-pong-dep
+ping-deploy: ping-import namespaces  ## deployment + ClusterIP service + /pingpong ingress (1.9, 2.1, 2.3)
+	$(EX_KUBECTL) apply -f ping-pong/manifests/
+	$(EX_KUBECTL) rollout status deployment/ping-pong-dep
 
 ping-restart:
-	$(KUBECTL) rollout restart deployment/ping-pong-dep
-	$(KUBECTL) rollout status deployment/ping-pong-dep
+	$(EX_KUBECTL) rollout restart deployment/ping-pong-dep
+	$(EX_KUBECTL) rollout status deployment/ping-pong-dep
 
 ping-logs:
-	$(KUBECTL) logs -f deployment/ping-pong-dep
+	$(EX_KUBECTL) logs -f deployment/ping-pong-dep
 
 ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 	curl -s http://localhost:$(INGRESS_HOST)/pingpong
 
 ping-delete:
-	$(KUBECTL) delete -f ping-pong/manifests/ --ignore-not-found
+	$(EX_KUBECTL) delete -f ping-pong/manifests/ --ignore-not-found

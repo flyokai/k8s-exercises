@@ -25,6 +25,30 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 1.13 The project, step 7 | [todo-app](todo-app) | `1.13` |
 | 2.1 Connecting pods | [log-output](log-output), [ping-pong](ping-pong) | `2.1` |
 | 2.2 The project, step 8 | [todo-backend](todo-backend), [todo-app](todo-app) | `2.2` |
+| 2.3 Keep them separated | [namespaces](namespaces), [log-output](log-output), [ping-pong](ping-pong) | `2.3` |
+
+## Namespaces (2.3)
+
+log-output and ping-pong live in the `exercises` namespace, defined in
+[namespaces/exercises.yaml](namespaces/exercises.yaml) and set in the metadata of
+their manifests. The project is still in `default`. `make log-deploy` and
+`make ping-deploy` create the namespace first (`make namespaces`).
+
+Both apps share the namespace, so log-output still reaches ping-pong at
+`http://ping-pong-svc:2346`. From another namespace the host would be
+`ping-pong-svc.exercises`. The Ingress URLs are unchanged.
+
+```sh
+kubectl get all,ingress -n exercises
+```
+
+A namespace can't be changed on an existing object, so moving means creating the
+objects again and deleting the old ones:
+
+```sh
+kubectl delete -n default deployment/log-output-dep service/log-output-svc ingress/log-output-ingress \
+  deployment/ping-pong-dep service/ping-pong-svc ingress/ping-pong-ingress
+```
 
 ## log-output
 

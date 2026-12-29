@@ -1,0 +1,5 @@
+# Everything except the project lives here (exercise 2.3).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: exercises
