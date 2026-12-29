@@ -5,6 +5,7 @@ CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
 BACKEND_TAG ?= 2.8
+REMINDER_TAG ?= 2.9
 PING_TAG ?= 2.7
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
@@ -30,6 +31,7 @@ MAX_TODO_LENGTH ?= 140
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	backend-run backend-build backend-import backend-secret backend-deploy backend-restart backend-logs backend-delete \
+	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
@@ -159,6 +161,29 @@ backend-logs:
 
 backend-delete:     ## the Secret and the database volume stay
 	$(PROJECT_KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
+
+## todo-reminder (project) -----------------------------------------------
+reminder-run:       ## run once locally, against backend-run on port 3002
+	RANDOM_ARTICLE_URL=https://en.wikipedia.org/wiki/Special:Random TODO_BACKEND_URL=http://localhost:3002/todos \
+		go run ./todo-reminder
+
+reminder-build:     ## build image (context = repo root)
+	docker build -f todo-reminder/Dockerfile -t todo-reminder:$(REMINDER_TAG) .
+
+reminder-import: reminder-build
+	k3d image import todo-reminder:$(REMINDER_TAG) -c $(CLUSTER)
+
+reminder-deploy: reminder-import namespaces  ## hourly CronJob (exercise 2.9)
+	$(PROJECT_KUBECTL) apply -f todo-reminder/manifests/
+
+reminder-now:       ## run the CronJob's job once, without waiting for the next hour
+	$(PROJECT_KUBECTL) create job --from=cronjob/todo-reminder todo-reminder-manual-$$(date +%s)
+
+reminder-logs:      ## logs of the jobs that are still kept
+	$(PROJECT_KUBECTL) logs -l batch.kubernetes.io/job-name --prefix
+
+reminder-delete:
+	$(PROJECT_KUBECTL) delete -f todo-reminder/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
 ping-run:           ## run locally on port 3001 (needs db-run)

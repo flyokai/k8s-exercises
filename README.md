@@ -31,13 +31,14 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.6 The project, step 10 | [todo-app](todo-app), [todo-backend](todo-backend) | `2.6` |
 | 2.7 Stateful applications | [ping-pong](ping-pong) | `2.7` |
 | 2.8 The project, step 11 | [todo-backend](todo-backend) | `2.8` |
+| 2.9 The project, step 12 | [todo-reminder](todo-reminder) | `2.9` |
 
 ## Namespaces (2.3, 2.4)
 
 | Namespace | Contents |
 |---|---|
 | `exercises` | log-output, ping-pong (2.3) |
-| `project` | todo-app, todo-backend, `todo-app-claim` (2.4) |
+| `project` | todo-app, todo-backend, `todo-app-claim` (2.4), todo-reminder (2.9) |
 
 They are defined in [namespaces/](namespaces), and every manifest sets its
 namespace in the metadata. The deploy targets create them first (`make namespaces`).
@@ -304,6 +305,23 @@ headless Service, and a volume from `volumeClaimTemplates`. The settings are in
 `make backend-deploy` creates the first time.
 
 The todos survive restarts of both pods and `make backend-delete`.
+
+## todo-reminder
+
+A CronJob ([todo-reminder/manifests/cronjob.yaml](todo-reminder/manifests/cronjob.yaml))
+that adds a todo `Read <URL>` with a random Wikipedia article every hour (2.9).
+
+The program runs once and exits. It asks `RANDOM_ARTICLE_URL`
+(`https://en.wikipedia.org/wiki/Special:Random`) for an article, takes the URL from
+the `Location` header of the redirect, and posts the todo to `TODO_BACKEND_URL`. If
+todo-backend rejects the todo because the URL is too long, it tries another article,
+up to 5 in total. On any other error it exits with a failure and the Job retries it.
+
+```sh
+make reminder-deploy          # build image, k3d image import, apply todo-reminder/manifests
+make reminder-now             # run it once now
+make reminder-logs
+```
 
 ## ping-pong
 
