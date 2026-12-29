@@ -1,0 +1,12 @@
+# Database settings shared by ping-pong and its Postgres (exercise 2.7).
+# The password is in the Secret ping-pong-db, created by `make ping-secret`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: exercises
+  name: ping-pong-db-config
+data:
+  PGHOST: ping-pong-db-svc
+  PGPORT: "5432"
+  PGUSER: pingpong
+  PGDATABASE: pingpong

@@ -15,11 +15,22 @@ spec:
     spec:
       containers:
         - name: ping-pong
-          image: ping-pong:2.1
+          image: ping-pong:2.7
           # Image is loaded into the k3d nodes with `k3d image import`, not pulled from a registry.
           imagePullPolicy: IfNotPresent
+          # PG* variables of the database (exercise 2.7).
+          envFrom:
+            - configMapRef:
+                name: ping-pong-db-config
+            - secretRef:
+                name: ping-pong-db
           env:
             - name: PORT
               value: "3000"
           ports:
             - containerPort: 3000
+          # The app starts listening once it has reached the database.
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 3

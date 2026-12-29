@@ -29,6 +29,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.4 The project, step 9 | [namespaces](namespaces), [todo-app](todo-app), [todo-backend](todo-backend), [volumes](volumes) | `2.4` |
 | 2.5 Documentation and ConfigMaps | [log-output](log-output) | `2.5` |
 | 2.6 The project, step 10 | [todo-app](todo-app), [todo-backend](todo-backend) | `2.6` |
+| 2.7 Stateful applications | [ping-pong](ping-pong) | `2.7` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -298,11 +299,12 @@ far, starting at `0`. The port comes from the `PORT` env var (default `3000`).
 increasing it. log-output calls it through the Service (2.1). The Ingress does
 not route it, so it is only reachable inside the cluster.
 
-Since 2.1 the count is kept in memory, so it starts from `0` again when the pod restarts.
+The count is kept in Postgres since 2.7, so it survives restarts.
 
 ```sh
+make db-run                   # local Postgres in Docker, needed by ping-run
 make ping-run                 # local: port 3001 (log-run reads the count from it)
-make ping-deploy              # build image, k3d image import, apply ping-pong/manifests (deployment, service, ingress)
+make ping-deploy              # build image, k3d image import, create the db Secret, apply ping-pong/manifests
 make ping-open                # curl via the ingress: http://localhost:8084/pingpong
 ```
 
@@ -311,6 +313,27 @@ $ curl http://localhost:8084/pingpong
 pong 0
 $ curl http://localhost:8084/pingpong
 pong 1
+```
+
+### Counter in Postgres (2.7)
+
+`ping-pong-db` ([ping-pong/manifests/postgres.yaml](ping-pong/manifests/postgres.yaml))
+is a StatefulSet with one Postgres replica. Its data is on a `local-path` volume from
+`volumeClaimTemplates`, and the headless Service `ping-pong-db-svc` gives it a DNS name.
+
+- Host, port, user and database are in the ConfigMap `ping-pong-db-config`, which
+  both the app and Postgres use.
+- The password is only in the Secret `ping-pong-db`, not in git. `make ping-deploy`
+  creates it with a random value the first time (`make ping-secret`). Postgres reads it
+  only when it initialises an empty volume, so delete the Secret and the claim
+  `data-ping-pong-db-0` together or not at all.
+- On startup the app retries until the database answers, then creates its table.
+
+`make ping-delete` keeps the volume and the Secret, so the count is still there after
+the next deploy. Without `make`, create the Secret before applying the manifests:
+
+```sh
+kubectl create secret generic ping-pong-db -n exercises --from-literal=PGPASSWORD=$(openssl rand -hex 24)
 ```
 
 ### Ingress (1.9)

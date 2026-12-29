@@ -5,7 +5,7 @@ CLUSTER  ?= k3s-exercise
 LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
 BACKEND_TAG ?= 2.6
-PING_TAG ?= 2.1
+PING_TAG ?= 2.7
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Namespace of log-output and ping-pong (exercise 2.3); the manifests set it too.
@@ -26,11 +26,11 @@ IMAGE_URL ?= https://picsum.photos/1200
 IMAGE_TTL ?= 10m
 MAX_TODO_LENGTH ?= 140
 
-.PHONY: cluster cluster-delete namespaces volumes volumes-delete \
+.PHONY: cluster cluster-delete namespaces volumes volumes-delete db-run \
 	log-run log-build log-import log-deploy log-restart log-logs log-open log-delete \
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	backend-run backend-build backend-import backend-deploy backend-restart backend-logs backend-delete \
-	ping-run ping-build ping-import ping-deploy ping-restart ping-logs ping-open ping-delete
+	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -54,6 +54,12 @@ volumes: namespaces ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs
 
 volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim policy Retain)
 	$(PROJECT_KUBECTL) delete -f volumes/ --ignore-not-found
+
+## Local database -------------------------------------------------------
+# Throwaway Postgres for local runs only; the password protects nothing.
+LOCAL_DB_ENV := PGHOST=localhost PGPORT=5433 PGUSER=postgres PGPASSWORD=local PGDATABASE=postgres
+db-run:             ## Postgres in Docker on localhost:5433 for ping-run; the data is lost on exit
+	docker run --rm --name k8s-exercises-db -e POSTGRES_PASSWORD=local -p 127.0.0.1:5433:5432 postgres:18.1-alpine
 
 ## log-output ------------------------------------------------------------
 log-run:            ## run writer + reader locally, sharing a temp file; ping count from ping-run on port 3001
@@ -149,8 +155,8 @@ backend-delete:
 	$(PROJECT_KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
 
 ## ping-pong -------------------------------------------------------------
-ping-run:           ## run locally on port 3001
-	PORT=3001 go run ./ping-pong
+ping-run:           ## run locally on port 3001 (needs db-run)
+	$(LOCAL_DB_ENV) PORT=3001 go run ./ping-pong
 
 ping-build:         ## build image (context = repo root)
 	docker build -f ping-pong/Dockerfile -t ping-pong:$(PING_TAG) .
@@ -158,8 +164,14 @@ ping-build:         ## build image (context = repo root)
 ping-import: ping-build
 	k3d image import ping-pong:$(PING_TAG) -c $(CLUSTER)
 
-ping-deploy: ping-import namespaces  ## deployment + ClusterIP service + /pingpong ingress (1.9, 2.1, 2.3)
+# The volume keeps the password it was initialised with, so the Secret is only created once.
+ping-secret: namespaces  ## random database password in the Secret ping-pong-db, unless it exists (2.7)
+	@$(EX_KUBECTL) get secret ping-pong-db >/dev/null 2>&1 || \
+		$(EX_KUBECTL) create secret generic ping-pong-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
+
+ping-deploy: ping-import ping-secret  ## Postgres + deployment + ClusterIP service + /pingpong ingress (1.9, 2.1, 2.3, 2.7)
 	$(EX_KUBECTL) apply -f ping-pong/manifests/
+	$(EX_KUBECTL) rollout status statefulset/ping-pong-db
 	$(EX_KUBECTL) rollout status deployment/ping-pong-dep
 
 ping-restart:
@@ -172,5 +184,5 @@ ping-logs:
 ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 	curl -s http://localhost:$(INGRESS_HOST)/pingpong
 
-ping-delete:
+ping-delete:        ## the Secret and the database volume stay
 	$(EX_KUBECTL) delete -f ping-pong/manifests/ --ignore-not-found
