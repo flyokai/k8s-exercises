@@ -1,7 +1,8 @@
 // Command ping-pong answers GET /pingpong with "pong N", where N counts the
 // requests answered before this one, starting at 0 (DevOps with Kubernetes,
 // exercise 1.9), and GET /pings with the number of pongs so far, which
-// log-output reads over HTTP (exercise 2.1).
+// log-output reads over HTTP (exercise 2.1). GET / answers 200 for the health
+// check of GKE's load balancer (exercise 3.2).
 // The count is kept in Postgres (exercise 2.7), configured by the PG* env variables.
 // Port comes from PORT (default 3000).
 package main
@@ -56,6 +57,12 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "pong %d\n", n)
+	})
+	// GKE's load balancer only sends traffic to a Service that answers 200 here,
+	// whatever path the Ingress maps to it. It must not increase the count.
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "ok")
 	})
 	// Not routed by the Ingress: used inside the cluster by log-output.
 	mux.HandleFunc("GET /pings", func(w http.ResponseWriter, r *http.Request) {

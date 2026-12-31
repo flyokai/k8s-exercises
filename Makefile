@@ -6,7 +6,7 @@ LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
 BACKEND_TAG ?= 2.10
 REMINDER_TAG ?= 2.9
-PING_TAG ?= 2.7
+PING_TAG ?= 3.2
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Namespace of log-output and ping-pong (exercise 2.3); the manifests set it too.
@@ -34,7 +34,7 @@ MAX_TODO_LENGTH ?= 140
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
-	gke-setup gke-cluster gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-ping-open gke-ping-delete
+	gke-setup gke-cluster gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-log-deploy gke-open gke-ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -84,7 +84,7 @@ log-import: log-build
 	k3d image import log-output-writer:$(LOG_TAG) log-output-reader:$(LOG_TAG) -c $(CLUSTER)
 
 log-deploy: log-import namespaces  ## two-container deployment + configmap + service + ingress (1.3, 1.7, 1.10, 2.1, 2.3, 2.5)
-	$(EX_KUBECTL) apply -f log-output/manifests/
+	$(EX_KUBECTL) apply -k log-output/manifests/
 	$(EX_KUBECTL) rollout status deployment/log-output-dep
 
 log-restart:
@@ -98,7 +98,7 @@ log-open:           ## curl the status endpoint through the Traefik ingress (exe
 	curl -s http://localhost:$(INGRESS_HOST)/
 
 log-delete:
-	$(EX_KUBECTL) delete -f log-output/manifests/ --ignore-not-found
+	$(EX_KUBECTL) delete -k log-output/manifests/ --ignore-not-found
 
 ## todo-app (project) ----------------------------------------------------
 todo-run:           ## run locally, image cached in $(LOCAL_FILES)/image.jpg; todos from backend-run on port 3002
@@ -255,7 +255,7 @@ ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 ping-delete:        ## the Secret and the database volume stay
 	$(EX_KUBECTL) delete -k ping-pong/manifests/ --ignore-not-found
 
-## Google Kubernetes Engine (exercise 3.1) --------------------------------
+## Google Kubernetes Engine (exercises 3.1, 3.2) --------------------------
 # The cluster, its disks and its load balancers cost money: run gke-ping-delete
 # and gke-cluster-delete when done. Every command names the project and the
 # context, so the current gcloud project and kubectl context don't matter.
@@ -267,7 +267,7 @@ GKE_NODES ?= 3
 GCLOUD := gcloud --project $(GKE_PROJECT)
 GKE_KUBECTL := kubectl --context gke_$(GKE_PROJECT)_$(GKE_ZONE)_$(GKE_CLUSTER)
 GKE_EX_KUBECTL := $(GKE_KUBECTL) -n exercises
-# The same registry is in ping-pong/gke/kustomization.yaml.
+# The same registry is in ping-pong/gke and log-output/gke (kustomization.yaml).
 GKE_REGISTRY := $(GKE_REGION)-docker.pkg.dev/$(GKE_PROJECT)/k8s-exercises
 
 # Nodes pull images as the Compute Engine default service account, which has no
@@ -300,25 +300,42 @@ gke-disk-delete:    ## delete a leftover disk for good: make gke-disk-delete DIS
 	@test -n "$(DISK)" || { echo "usage: make gke-disk-delete DISK=<name>"; exit 1; }
 	$(GCLOUD) compute disks delete $(DISK) --zone $(GKE_ZONE)
 
-gke-lb-delete:      ## delete a leftover load balancer: make gke-lb-delete LB=<name from gke-leftovers>
-	@test -n "$(LB)" || { echo "usage: make gke-lb-delete LB=<name>"; exit 1; }
-	$(GCLOUD) compute forwarding-rules delete $(LB) --region $(GKE_REGION)
+# A Service's load balancer is regional, an Ingress's is global (no REGION in gke-leftovers).
+LB_SCOPE ?= --region $(GKE_REGION)
+gke-lb-delete:      ## delete a leftover load balancer: make gke-lb-delete LB=<name from gke-leftovers> [LB_SCOPE=--global]
+	@test -n "$(LB)" || { echo "usage: make gke-lb-delete LB=<name> [LB_SCOPE=--global]"; exit 1; }
+	$(GCLOUD) compute forwarding-rules delete $(LB) $(LB_SCOPE)
 
 gke-ping-push: ping-build
 	docker tag ping-pong:$(PING_TAG) $(GKE_REGISTRY)/ping-pong:$(PING_TAG)
 	docker push $(GKE_REGISTRY)/ping-pong:$(PING_TAG)
 
-gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres behind a LoadBalancer Service
+gke-log-push: log-build
+	docker tag log-output-writer:$(LOG_TAG) $(GKE_REGISTRY)/log-output-writer:$(LOG_TAG)
+	docker tag log-output-reader:$(LOG_TAG) $(GKE_REGISTRY)/log-output-reader:$(LOG_TAG)
+	docker push $(GKE_REGISTRY)/log-output-writer:$(LOG_TAG)
+	docker push $(GKE_REGISTRY)/log-output-reader:$(LOG_TAG)
+
+gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres; the Ingress comes with gke-log-deploy
 	$(GKE_KUBECTL) apply -f namespaces/exercises.yaml
 	@$(GKE_EX_KUBECTL) get secret ping-pong-db >/dev/null 2>&1 || \
 		$(GKE_EX_KUBECTL) create secret generic ping-pong-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
 	$(GKE_EX_KUBECTL) apply -k ping-pong/gke/
 	$(GKE_EX_KUBECTL) rollout status statefulset/ping-pong-db
 	$(GKE_EX_KUBECTL) rollout status deployment/ping-pong-dep
-	$(GKE_EX_KUBECTL) wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' service/ping-pong-svc --timeout=5m
 
-gke-ping-open:      ## curl /pingpong through the load balancer
-	curl -s http://$$($(GKE_EX_KUBECTL) get service ping-pong-svc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')/pingpong
+gke-log-deploy: gke-log-push  ## log-output + the Ingress of both apps; run gke-ping-deploy first
+	$(GKE_EX_KUBECTL) apply -k log-output/gke/
+	$(GKE_EX_KUBECTL) rollout status deployment/log-output-dep
+	$(GKE_EX_KUBECTL) wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' ingress/log-output-ingress --timeout=10m
 
-gke-ping-delete:    ## delete the namespace with the load balancer, the database disk and the Secret
+# The load balancer needs some minutes after it gets its IP; until then it
+# answers 404 or 502, or not at all.
+gke-open:           ## curl / and /pingpong through the Ingress
+	@ip=$$($(GKE_EX_KUBECTL) get ingress log-output-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}'); \
+	for path in / /pingpong; do \
+		echo "http://$$ip$$path"; curl -sS --fail -m 10 "http://$$ip$$path" || exit 1; \
+	done
+
+gke-ping-delete:    ## delete the namespace: both apps, the load balancer, the database disk and the Secret
 	$(GKE_KUBECTL) delete namespace exercises --ignore-not-found
