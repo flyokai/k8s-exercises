@@ -33,7 +33,8 @@ MAX_TODO_LENGTH ?= 140
 	backend-run backend-build backend-import backend-secret backend-deploy backend-restart backend-logs backend-delete \
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
-	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete
+	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
+	gke-setup gke-cluster gke-cluster-delete gke-leftovers gke-ping-push gke-ping-deploy gke-ping-open gke-ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -237,7 +238,7 @@ ping-secret: namespaces  ## random database password in the Secret ping-pong-db,
 		$(EX_KUBECTL) create secret generic ping-pong-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
 
 ping-deploy: ping-import ping-secret  ## Postgres + deployment + ClusterIP service + /pingpong ingress (1.9, 2.1, 2.3, 2.7)
-	$(EX_KUBECTL) apply -f ping-pong/manifests/
+	$(EX_KUBECTL) apply -k ping-pong/manifests/
 	$(EX_KUBECTL) rollout status statefulset/ping-pong-db
 	$(EX_KUBECTL) rollout status deployment/ping-pong-dep
 
@@ -252,4 +253,55 @@ ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 	curl -s http://localhost:$(INGRESS_HOST)/pingpong
 
 ping-delete:        ## the Secret and the database volume stay
-	$(EX_KUBECTL) delete -f ping-pong/manifests/ --ignore-not-found
+	$(EX_KUBECTL) delete -k ping-pong/manifests/ --ignore-not-found
+
+## Google Kubernetes Engine (exercise 3.1) --------------------------------
+# The cluster, its disks and its load balancers cost money: run gke-ping-delete
+# and gke-cluster-delete when done. Every command names the project and the
+# context, so the current gcloud project and kubectl context don't matter.
+GKE_PROJECT ?= fly-k8s-mooc
+GKE_REGION ?= europe-north1
+GKE_ZONE ?= $(GKE_REGION)-b
+GKE_CLUSTER ?= dwk-cluster
+GKE_NODES ?= 3
+GCLOUD := gcloud --project $(GKE_PROJECT)
+GKE_KUBECTL := kubectl --context gke_$(GKE_PROJECT)_$(GKE_ZONE)_$(GKE_CLUSTER)
+GKE_EX_KUBECTL := $(GKE_KUBECTL) -n exercises
+# The same registry is in ping-pong/gke/kustomization.yaml.
+GKE_REGISTRY := $(GKE_REGION)-docker.pkg.dev/$(GKE_PROJECT)/k8s-exercises
+
+gke-setup:          ## once per project: enable the APIs, create the image registry, let docker push to it
+	$(GCLOUD) services enable container.googleapis.com artifactregistry.googleapis.com
+	$(GCLOUD) artifacts repositories describe k8s-exercises --location $(GKE_REGION) >/dev/null 2>&1 || \
+		$(GCLOUD) artifacts repositories create k8s-exercises --repository-format docker --location $(GKE_REGION)
+	gcloud auth configure-docker $(GKE_REGION)-docker.pkg.dev --quiet
+
+gke-cluster:        ## create the cluster (takes minutes) and its kubectl context
+	$(GCLOUD) container clusters create $(GKE_CLUSTER) --zone $(GKE_ZONE) \
+		--num-nodes $(GKE_NODES) --machine-type e2-small --disk-size 32
+
+gke-cluster-delete: ## delete the cluster; run gke-ping-delete first
+	$(GCLOUD) container clusters delete $(GKE_CLUSTER) --zone $(GKE_ZONE)
+
+gke-leftovers:      ## disks and load balancers that still cost money
+	$(GCLOUD) compute disks list
+	$(GCLOUD) compute forwarding-rules list
+
+gke-ping-push: ping-build
+	docker tag ping-pong:$(PING_TAG) $(GKE_REGISTRY)/ping-pong:$(PING_TAG)
+	docker push $(GKE_REGISTRY)/ping-pong:$(PING_TAG)
+
+gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres behind a LoadBalancer Service
+	$(GKE_KUBECTL) apply -f namespaces/exercises.yaml
+	@$(GKE_EX_KUBECTL) get secret ping-pong-db >/dev/null 2>&1 || \
+		$(GKE_EX_KUBECTL) create secret generic ping-pong-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
+	$(GKE_EX_KUBECTL) apply -k ping-pong/gke/
+	$(GKE_EX_KUBECTL) rollout status statefulset/ping-pong-db
+	$(GKE_EX_KUBECTL) rollout status deployment/ping-pong-dep
+	$(GKE_EX_KUBECTL) wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' service/ping-pong-svc --timeout=5m
+
+gke-ping-open:      ## curl /pingpong through the load balancer
+	curl -s http://$$($(GKE_EX_KUBECTL) get service ping-pong-svc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')/pingpong
+
+gke-ping-delete:    ## delete the namespace with the load balancer, the database disk and the Secret
+	$(GKE_KUBECTL) delete namespace exercises --ignore-not-found

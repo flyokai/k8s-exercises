@@ -1,0 +1,40 @@
+# ping-pong on Google Kubernetes Engine (exercise 3.1): the k3d manifests with
+# the parts that depend on the cluster replaced.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../manifests
+images:
+  # GKE nodes pull from Artifact Registry; `make gke-ping-push` puts the image there.
+  - name: ping-pong
+    newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/ping-pong
+    newTag: "2.7"
+patches:
+  # Exposed by a load balancer of its own instead of the Traefik Ingress.
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        namespace: exercises
+        name: ping-pong-ingress
+  - target:
+      kind: Service
+      name: ping-pong-svc
+    patch: |
+      - op: replace
+        path: /spec/type
+        value: LoadBalancer
+      - op: replace
+        path: /spec/ports/0/port
+        value: 80
+  # No storage class: GKE provisions a persistent disk with its default one.
+  - target:
+      kind: StatefulSet
+      name: ping-pong-db
+    patch: |
+      - op: remove
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 10Gi

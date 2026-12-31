@@ -33,6 +33,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.8 The project, step 11 | [todo-backend](todo-backend) | `2.8` |
 | 2.9 The project, step 12 | [todo-reminder](todo-reminder) | `2.9` |
 | 2.10 The project, step 13 | [todo-backend](todo-backend), [monitoring](monitoring) | `2.10` |
+| 3.1 Pingpong GKE | [ping-pong/gke](ping-pong/gke) | `3.1` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -416,3 +417,28 @@ routes `/pingpong` to it, while `log-output-ingress` owns `/` on the same defaul
 host. Traefik merges the rules of both Ingresses and picks the longest matching
 prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 
+### Google Kubernetes Engine (3.1)
+
+[ping-pong/gke](ping-pong/gke/kustomization.yaml) is a kustomize overlay on
+`ping-pong/manifests`. It changes only what differs from k3d:
+
+| | k3d | GKE |
+|---|---|---|
+| Image | `k3d image import` | pulled from Artifact Registry |
+| Access | Traefik Ingress | `LoadBalancer` Service on port 80 |
+| Database volume | `local-path` | persistent disk from the default storage class |
+
+```sh
+make gke-setup            # once: APIs, image registry, docker login
+make gke-cluster          # create the cluster
+make gke-ping-deploy      # push the image, deploy, wait for the external IP
+make gke-ping-open        # curl http://<external IP>/pingpong
+```
+
+It costs money while it runs. Delete the namespace first, so that the load balancer
+and the database disk go too:
+
+```sh
+make gke-ping-delete gke-cluster-delete
+make gke-leftovers        # should list nothing
+```
