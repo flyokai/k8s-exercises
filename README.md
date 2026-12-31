@@ -429,7 +429,7 @@ prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 | Database volume | `local-path` | persistent disk from the default storage class |
 
 ```sh
-make gke-setup            # once: APIs, image registry, docker login
+make gke-setup            # once: APIs, image registry, push and pull access
 make gke-cluster          # create the cluster
 make gke-ping-deploy      # push the image, deploy, wait for the external IP
 make gke-ping-open        # curl http://<external IP>/pingpong
@@ -441,4 +441,12 @@ and the database disk go too:
 ```sh
 make gke-ping-delete gke-cluster-delete
 make gke-leftovers        # should list nothing
+```
+
+If something is still listed after the cluster is gone, delete it by its `NAME`.
+Deleting a disk also deletes the data on it:
+
+```sh
+make gke-disk-delete DISK=<name>   # a disk, usually pvc-<uuid>
+make gke-lb-delete LB=<name>       # a load balancer's forwarding rule
 ```

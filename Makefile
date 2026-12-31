@@ -34,7 +34,7 @@ MAX_TODO_LENGTH ?= 140
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
-	gke-setup gke-cluster gke-cluster-delete gke-leftovers gke-ping-push gke-ping-deploy gke-ping-open gke-ping-delete
+	gke-setup gke-cluster gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-ping-open gke-ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -270,15 +270,24 @@ GKE_EX_KUBECTL := $(GKE_KUBECTL) -n exercises
 # The same registry is in ping-pong/gke/kustomization.yaml.
 GKE_REGISTRY := $(GKE_REGION)-docker.pkg.dev/$(GKE_PROJECT)/k8s-exercises
 
-gke-setup:          ## once per project: enable the APIs, create the image registry, let docker push to it
+# Nodes pull images as the Compute Engine default service account, which has no
+# roles in newer projects: without the grant the pull fails with 403 Forbidden.
+gke-setup:          ## once per project: enable the APIs, create the image registry, let docker push and the nodes pull
 	$(GCLOUD) services enable container.googleapis.com artifactregistry.googleapis.com
 	$(GCLOUD) artifacts repositories describe k8s-exercises --location $(GKE_REGION) >/dev/null 2>&1 || \
 		$(GCLOUD) artifacts repositories create k8s-exercises --repository-format docker --location $(GKE_REGION)
 	gcloud auth configure-docker $(GKE_REGION)-docker.pkg.dev --quiet
+	number=$$($(GCLOUD) projects describe $(GKE_PROJECT) --format='value(projectNumber)') && \
+		$(GCLOUD) artifacts repositories add-iam-policy-binding k8s-exercises --location $(GKE_REGION) \
+			--member serviceAccount:$$number-compute@developer.gserviceaccount.com \
+			--role roles/artifactregistry.reader
 
 gke-cluster:        ## create the cluster (takes minutes) and its kubectl context
 	$(GCLOUD) container clusters create $(GKE_CLUSTER) --zone $(GKE_ZONE) \
 		--num-nodes $(GKE_NODES) --machine-type e2-small --disk-size 32
+
+gke-credentials:    ## recreate the kubectl context of an existing cluster (gke-cluster already creates it)
+	$(GCLOUD) container clusters get-credentials $(GKE_CLUSTER) --zone $(GKE_ZONE)
 
 gke-cluster-delete: ## delete the cluster; run gke-ping-delete first
 	$(GCLOUD) container clusters delete $(GKE_CLUSTER) --zone $(GKE_ZONE)
@@ -286,6 +295,14 @@ gke-cluster-delete: ## delete the cluster; run gke-ping-delete first
 gke-leftovers:      ## disks and load balancers that still cost money
 	$(GCLOUD) compute disks list
 	$(GCLOUD) compute forwarding-rules list
+
+gke-disk-delete:    ## delete a leftover disk for good: make gke-disk-delete DISK=<name from gke-leftovers>
+	@test -n "$(DISK)" || { echo "usage: make gke-disk-delete DISK=<name>"; exit 1; }
+	$(GCLOUD) compute disks delete $(DISK) --zone $(GKE_ZONE)
+
+gke-lb-delete:      ## delete a leftover load balancer: make gke-lb-delete LB=<name from gke-leftovers>
+	@test -n "$(LB)" || { echo "usage: make gke-lb-delete LB=<name>"; exit 1; }
+	$(GCLOUD) compute forwarding-rules delete $(LB) --region $(GKE_REGION)
 
 gke-ping-push: ping-build
 	docker tag ping-pong:$(PING_TAG) $(GKE_REGISTRY)/ping-pong:$(PING_TAG)
