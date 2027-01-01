@@ -37,6 +37,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 3.2 Back to Ingress | [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.2` |
 | 3.3 To the Gateway | [gateway](gateway), [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.3` |
 | 3.4 Rewritten routing | [ping-pong](ping-pong), [ping-pong/gke](ping-pong/gke) | `3.4` |
+| 3.5 The project, step 14 | [project](project), [todo-app](todo-app), [todo-backend](todo-backend), [todo-reminder](todo-reminder) | `3.5` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -165,6 +166,37 @@ Ping / Pongs: 4
   request (`INFO_PATH`), so an edit shows up within a minute or two of applying it.
 - `MESSAGE` is an env variable, so a new value needs `make log-restart`.
 
+## The project with Kustomize (3.5)
+
+Each app's `manifests/` has a `kustomization.yaml`, and [project/](project) combines them
+into one deployment per cluster:
+
+| | [project/k3d](project/k3d/kustomization.yaml) | [project/gke](project/gke/kustomization.yaml) |
+|---|---|---|
+| Images | `k3d image import` | Artifact Registry |
+| Entry point | `todo-app-ingress` | `project-gateway`, with its own IP |
+| Image cache | `local` PV from [volumes/](volumes) | persistent disk |
+| Database volume | `local-path` | persistent disk |
+
+```sh
+make project-deploy           # k3d: everything at once; todo-deploy etc. still deploy one app
+kubectl kustomize project/gke # print the manifests without applying them
+```
+
+On GKE, after `make gke-setup` and `make gke-cluster` (see
+[below](#google-kubernetes-engine-3135)):
+
+```sh
+make gke-project-deploy       # push the images, create the db Secret, apply project/gke
+make gke-project-open         # print the URL and check it
+make gke-project-delete       # delete the namespace, with its load balancer and disks
+```
+
+- todo-app runs as a non-root user, so `fsGroup` makes the new disk writable for it. Its
+  strategy is `Recreate`, because the disk can only be attached to one node at a time.
+- The route publishes only `/`, `/image` and `/todos`, so `POST /shutdown` can't be
+  reached from the internet. The page has no login: anyone with the IP can add todos.
+
 ## todo-app
 
 Web server; port chosen with the `PORT` env var (set to `3000` in
@@ -173,7 +205,7 @@ the project page ([todo-app/index.html](todo-app/index.html), embedded in the bi
 
 ```sh
 make todo-run                 # local: go run, image cached in .files/image.jpg (needs backend-run)
-make todo-deploy              # build image, k3d image import, kubectl apply -f todo-app/manifests
+make todo-deploy              # build image, k3d image import, kubectl apply -k todo-app/manifests
 make todo-logs                # -> Server started in port 3000
 make todo-forward             # kubectl port-forward, then open http://localhost:3000
 make todo-open                # curl via the ingress: http://todo.localhost:8084
@@ -270,13 +302,12 @@ Equivalent manual steps:
 ```sh
 docker build -f todo-app/Dockerfile -t todo-app:2.6 .
 docker build -f todo-backend/Dockerfile -t todo-backend:2.10 .
-k3d image import todo-app:2.6 todo-backend:2.10 -c k3s-exercise
+docker build -f todo-reminder/Dockerfile -t todo-reminder:2.9 .
+k3d image import todo-app:2.6 todo-backend:2.10 todo-reminder:2.9 -c k3s-exercise
 docker exec k3d-k3s-exercise-agent-0 sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
 kubectl apply -f namespaces/
-kubectl apply -f volumes/
 kubectl create secret generic todo-backend-db -n project --from-literal=PGPASSWORD=$(openssl rand -hex 24)
-kubectl apply -f todo-backend/manifests/
-kubectl apply -f todo-app/manifests/
+kubectl apply -k project/k3d/
 kubectl logs -n project -f deployment/todo-app-dep
 kubectl port-forward -n project deployment/todo-app-dep 3000:3000
 ```
@@ -422,7 +453,9 @@ host. Traefik merges the rules of both Ingresses and picks the longest matching
 prefix. The Middleware `ping-pong-strip-prefix` in the same file removes `/pingpong` from
 the path before the request reaches the app (3.4).
 
-## Google Kubernetes Engine (3.1–3.4)
+## Google Kubernetes Engine (3.1–3.5)
+
+This section covers log-output and ping-pong; the project is [above](#the-project-with-kustomize-35).
 
 [ping-pong/gke](ping-pong/gke/kustomization.yaml) and
 [log-output/gke](log-output/gke/kustomization.yaml) are kustomize overlays on the
@@ -464,11 +497,11 @@ make gke-gateway-api
 kubectl delete -n exercises ingress/log-output-ingress
 ```
 
-It costs money while it runs. Delete the namespace first, so that the load balancer
-and the database disk go too:
+It costs money while it runs. Delete the namespaces first, so that the load balancers
+and the disks go too:
 
 ```sh
-make gke-ping-delete gke-cluster-delete
+make gke-ping-delete gke-project-delete gke-cluster-delete
 make gke-leftovers        # should list nothing
 ```
 

@@ -1,0 +1,16 @@
+# Entry point of the project. It is separate from exercises-gateway, so it gets its
+# own load balancer and IP, and "/" is free for the project.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: project
+  name: project-gateway
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        kinds:
+          - kind: HTTPRoute

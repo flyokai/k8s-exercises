@@ -1,0 +1,17 @@
+# The load balancer's default health check is GET /, which reads the todos from the
+# database every time.
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  namespace: project
+  name: todo-app-healthcheck
+spec:
+  default:
+    config:
+      type: HTTP
+      httpHealthCheck:
+        requestPath: /healthz
+  targetRef:
+    group: ""
+    kind: Service
+    name: todo-app-svc

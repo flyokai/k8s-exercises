@@ -1,0 +1,8 @@
+# The whole project on k3d (exercise 3.5).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../volumes
+  - ../../todo-backend/manifests
+  - ../../todo-app/manifests
+  - ../../todo-reminder/manifests

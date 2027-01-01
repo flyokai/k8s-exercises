@@ -1,0 +1,55 @@
+# The whole project on Google Kubernetes Engine (exercise 3.5): the k3d manifests
+# with the parts that depend on the cluster replaced.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../todo-backend/manifests
+  - ../../todo-app/manifests
+  - ../../todo-reminder/manifests
+  - claim.yaml
+  - gateway.yaml
+  - route.yaml
+  - healthcheck.yaml
+images:
+  # GKE nodes pull from Artifact Registry; `make gke-project-push` puts the images there.
+  - name: todo-app
+    newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/todo-app
+  - name: todo-backend
+    newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/todo-backend
+  - name: todo-reminder
+    newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/todo-reminder
+patches:
+  # Replaced by gateway.yaml and route.yaml.
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        namespace: project
+        name: todo-app-ingress
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        namespace: project
+        name: todo-app-dep
+      spec:
+        # The disk attaches to one node at a time: stop the old pod before starting
+        # the new one, which may run on another node.
+        strategy:
+          type: Recreate
+        template:
+          spec:
+            # A new disk belongs to root; this lets the app (distroless nonroot) write to it.
+            securityContext:
+              fsGroup: 65532
+  # No storage class: GKE provisions a persistent disk with its default one.
+  - target:
+      kind: StatefulSet
+      name: todo-backend-db
+    patch: |
+      - op: remove
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 10Gi

@@ -1,0 +1,13 @@
+# Image cache of todo-app. No storage class or volume name, unlike in ../../volumes:
+# GKE provisions a persistent disk with its default class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: project
+  name: todo-app-claim
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

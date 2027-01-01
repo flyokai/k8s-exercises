@@ -32,9 +32,11 @@ MAX_TODO_LENGTH ?= 140
 	todo-run todo-build todo-import todo-deploy todo-restart todo-logs todo-forward todo-open todo-crash todo-delete \
 	backend-run backend-build backend-import backend-secret backend-deploy backend-restart backend-logs backend-delete \
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
+	project-deploy \
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
-	gke-setup gke-cluster gke-gateway-api gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-gateway gke-log-deploy gke-open gke-ping-delete
+	gke-setup gke-cluster gke-gateway-api gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-gateway gke-log-deploy gke-open gke-ping-delete \
+	gke-project-push gke-project-deploy gke-project-open gke-project-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -54,10 +56,10 @@ namespaces:         ## create the namespaces (exercises 2.3, 2.4)
 # on the node is made world-writable.
 volumes: namespaces ## create PV directories on $(VOLUME_NODE), apply PVs + PVCs (exercise 1.12)
 	docker exec $(VOLUME_NODE) sh -c 'mkdir -p /tmp/kube/todo-app && chmod 0777 /tmp/kube/todo-app'
-	$(PROJECT_KUBECTL) apply -f volumes/
+	$(PROJECT_KUBECTL) apply -k volumes/
 
 volumes-delete:     ## delete PVCs + PVs; the files stay on the node (reclaim policy Retain)
-	$(PROJECT_KUBECTL) delete -f volumes/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -k volumes/ --ignore-not-found
 
 ## Local database -------------------------------------------------------
 # Throwaway Postgres for local runs only; the password protects nothing.
@@ -112,7 +114,7 @@ todo-import: todo-build
 	k3d image import todo-app:$(TODO_TAG) -c $(CLUSTER)
 
 todo-deploy: todo-import volumes  ## deployment on its PVC + ClusterIP service + ingress (exercises 1.4-1.8, 1.12, 2.4, 2.6)
-	$(PROJECT_KUBECTL) apply -f todo-app/manifests/
+	$(PROJECT_KUBECTL) apply -k todo-app/manifests/
 	$(PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 
 todo-restart:
@@ -132,7 +134,7 @@ todo-crash:         ## POST /shutdown: the container exits and restarts, the cac
 	curl -s -X POST -o /dev/null -w '%{http_code}\n' http://$(TODO_HOST):$(INGRESS_HOST)/shutdown
 
 todo-delete:
-	$(PROJECT_KUBECTL) delete -f todo-app/manifests/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -k todo-app/manifests/ --ignore-not-found
 
 ## todo-backend (project) ------------------------------------------------
 backend-run:        ## run locally on port 3002 (needs db-run)
@@ -150,7 +152,7 @@ backend-secret: namespaces  ## random database password in the Secret todo-backe
 		$(PROJECT_KUBECTL) create secret generic todo-backend-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
 
 backend-deploy: backend-import backend-secret  ## Postgres + deployment + ClusterIP service (exercises 2.2, 2.4, 2.6, 2.8)
-	$(PROJECT_KUBECTL) apply -f todo-backend/manifests/
+	$(PROJECT_KUBECTL) apply -k todo-backend/manifests/
 	$(PROJECT_KUBECTL) rollout status statefulset/todo-backend-db
 	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 
@@ -162,7 +164,7 @@ backend-logs:
 	$(PROJECT_KUBECTL) logs -f deployment/todo-backend-dep
 
 backend-delete:     ## the Secret and the database volume stay
-	$(PROJECT_KUBECTL) delete -f todo-backend/manifests/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -k todo-backend/manifests/ --ignore-not-found
 
 ## todo-reminder (project) -----------------------------------------------
 reminder-run:       ## run once locally, against backend-run on port 3002
@@ -176,7 +178,7 @@ reminder-import: reminder-build
 	k3d image import todo-reminder:$(REMINDER_TAG) -c $(CLUSTER)
 
 reminder-deploy: reminder-import namespaces  ## hourly CronJob (exercise 2.9)
-	$(PROJECT_KUBECTL) apply -f todo-reminder/manifests/
+	$(PROJECT_KUBECTL) apply -k todo-reminder/manifests/
 
 reminder-now:       ## run the CronJob's job once, without waiting for the next hour
 	$(PROJECT_KUBECTL) create job --from=cronjob/todo-reminder todo-reminder-manual-$$(date +%s)
@@ -185,7 +187,14 @@ reminder-logs:      ## logs of the jobs that are still kept
 	$(PROJECT_KUBECTL) logs -l batch.kubernetes.io/job-name --prefix
 
 reminder-delete:
-	$(PROJECT_KUBECTL) delete -f todo-reminder/manifests/ --ignore-not-found
+	$(PROJECT_KUBECTL) delete -k todo-reminder/manifests/ --ignore-not-found
+
+## The whole project (exercise 3.5) ---------------------------------------
+project-deploy: todo-import backend-import reminder-import volumes backend-secret  ## todo-app, todo-backend and todo-reminder at once
+	$(PROJECT_KUBECTL) apply -k project/k3d/
+	$(PROJECT_KUBECTL) rollout status statefulset/todo-backend-db
+	$(PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
+	$(PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 
 ## Monitoring (exercise 2.10) --------------------------------------------
 # Helm is built from source into bin/ (git-ignored); HELM=helm uses an installed one.
@@ -255,9 +264,9 @@ ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 ping-delete:        ## the Secret and the database volume stay
 	$(EX_KUBECTL) delete -k ping-pong/manifests/ --ignore-not-found
 
-## Google Kubernetes Engine (exercises 3.1, 3.2) --------------------------
-# The cluster, its disks and its load balancers cost money: run gke-ping-delete
-# and gke-cluster-delete when done. Every command names the project and the
+## Google Kubernetes Engine (exercises 3.1-3.5) --------------------------
+# The cluster, its disks and its load balancers cost money: run gke-ping-delete,
+# gke-project-delete and gke-cluster-delete when done. Every command names the project and the
 # context, so the current gcloud project and kubectl context don't matter.
 GKE_PROJECT ?= fly-k8s-mooc
 GKE_REGION ?= europe-north1
@@ -267,7 +276,8 @@ GKE_NODES ?= 3
 GCLOUD := gcloud --project $(GKE_PROJECT)
 GKE_KUBECTL := kubectl --context gke_$(GKE_PROJECT)_$(GKE_ZONE)_$(GKE_CLUSTER)
 GKE_EX_KUBECTL := $(GKE_KUBECTL) -n exercises
-# The same registry is in ping-pong/gke and log-output/gke (kustomization.yaml).
+GKE_PROJECT_KUBECTL := $(GKE_KUBECTL) -n project
+# The same registry is in ping-pong/gke, log-output/gke and project/gke (kustomization.yaml).
 GKE_REGISTRY := $(GKE_REGION)-docker.pkg.dev/$(GKE_PROJECT)/k8s-exercises
 
 # Nodes pull images as the Compute Engine default service account, which has no
@@ -293,7 +303,7 @@ gke-gateway-api:    ## turn on the Gateway API in a cluster created without it (
 gke-credentials:    ## recreate the kubectl context of an existing cluster (gke-cluster already creates it)
 	$(GCLOUD) container clusters get-credentials $(GKE_CLUSTER) --zone $(GKE_ZONE)
 
-gke-cluster-delete: ## delete the cluster; run gke-ping-delete first
+gke-cluster-delete: ## delete the cluster; run gke-ping-delete and gke-project-delete first
 	$(GCLOUD) container clusters delete $(GKE_CLUSTER) --zone $(GKE_ZONE)
 
 gke-leftovers:      ## disks and load balancers that still cost money
@@ -347,3 +357,26 @@ gke-open:           ## curl / and /pingpong through the Gateway
 
 gke-ping-delete:    ## delete the namespace: both apps, the load balancer, the database disk and the Secret
 	$(GKE_KUBECTL) delete namespace exercises --ignore-not-found
+
+# The project (exercise 3.5). It doesn't need the apps above.
+gke-project-push: todo-build backend-build reminder-build
+	for image in todo-app:$(TODO_TAG) todo-backend:$(BACKEND_TAG) todo-reminder:$(REMINDER_TAG); do \
+		docker tag $$image $(GKE_REGISTRY)/$$image && docker push $(GKE_REGISTRY)/$$image || exit 1; \
+	done
+
+gke-project-deploy: gke-project-push  ## todo-app, todo-backend, todo-reminder, Postgres and the project's own Gateway
+	$(GKE_KUBECTL) apply -f namespaces/project.yaml
+	@$(GKE_PROJECT_KUBECTL) get secret todo-backend-db >/dev/null 2>&1 || \
+		$(GKE_PROJECT_KUBECTL) create secret generic todo-backend-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
+	$(GKE_PROJECT_KUBECTL) apply -k project/gke/
+	$(GKE_PROJECT_KUBECTL) rollout status statefulset/todo-backend-db
+	$(GKE_PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
+	$(GKE_PROJECT_KUBECTL) rollout status deployment/todo-app-dep
+	$(GKE_PROJECT_KUBECTL) wait --for=condition=Programmed gateway/project-gateway --timeout=10m
+
+gke-project-open:   ## print the project's URL and check that it answers
+	@ip=$$($(GKE_PROJECT_KUBECTL) get gateway project-gateway -o jsonpath='{.status.addresses[0].value}'); \
+	echo "http://$$ip/"; curl -sS --fail -m 10 -o /dev/null -w '%{http_code}\n' "http://$$ip/"
+
+gke-project-delete: ## delete the namespace: the project, its load balancer, both disks and the Secret
+	$(GKE_KUBECTL) delete namespace project --ignore-not-found
