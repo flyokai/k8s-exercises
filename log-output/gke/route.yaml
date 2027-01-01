@@ -1,0 +1,17 @@
+# Everything no other route on the Gateway matches goes to log-output (exercise 3.3).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: exercises
+  name: log-output-route
+spec:
+  parentRefs:
+    - name: exercises-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: log-output-svc
+          port: 2345

@@ -1,15 +1,16 @@
-# ping-pong on Google Kubernetes Engine (exercises 3.1, 3.2): the k3d manifests with
+# ping-pong on Google Kubernetes Engine (exercises 3.1-3.3): the k3d manifests with
 # the parts that depend on the cluster replaced.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../manifests
+  - route.yaml
 images:
   # GKE nodes pull from Artifact Registry; `make gke-ping-push` puts the image there.
   - name: ping-pong
     newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/ping-pong
 patches:
-  # Routed by the Ingress in log-output/gke, which both apps share (exercise 3.2).
+  # Replaced by route.yaml (exercise 3.3).
   - patch: |
       $patch: delete
       apiVersion: networking.k8s.io/v1
@@ -17,14 +18,6 @@ patches:
       metadata:
         namespace: exercises
         name: ping-pong-ingress
-  # GKE's Ingress needs a NodePort Service.
-  - target:
-      kind: Service
-      name: ping-pong-svc
-    patch: |
-      - op: replace
-        path: /spec/type
-        value: NodePort
   # No storage class: GKE provisions a persistent disk with its default one.
   - target:
       kind: StatefulSet

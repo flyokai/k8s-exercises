@@ -1,0 +1,16 @@
+# Entry point of log-output and ping-pong on GKE (exercise 3.3). GKE creates one
+# load balancer for it; each app attaches its own HTTPRoute (<app>/gke/route.yaml).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: exercises
+  name: exercises-gateway
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        kinds:
+          - kind: HTTPRoute

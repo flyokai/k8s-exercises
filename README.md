@@ -35,6 +35,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 2.10 The project, step 13 | [todo-backend](todo-backend), [monitoring](monitoring) | `2.10` |
 | 3.1 Pingpong GKE | [ping-pong/gke](ping-pong/gke) | `3.1` |
 | 3.2 Back to Ingress | [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.2` |
+| 3.3 To the Gateway | [gateway](gateway), [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.3` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -418,7 +419,7 @@ routes `/pingpong` to it, while `log-output-ingress` owns `/` on the same defaul
 host. Traefik merges the rules of both Ingresses and picks the longest matching
 prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 
-## Google Kubernetes Engine (3.1, 3.2)
+## Google Kubernetes Engine (3.1–3.3)
 
 [ping-pong/gke](ping-pong/gke/kustomization.yaml) and
 [log-output/gke](log-output/gke/kustomization.yaml) are kustomize overlays on the
@@ -427,27 +428,36 @@ prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 | | k3d | GKE |
 |---|---|---|
 | Images | `k3d image import` | pulled from Artifact Registry |
-| Services | `ClusterIP` | `NodePort`, required by GKE's Ingress |
-| Ingress | one per app, merged by Traefik | one for both apps, in `log-output/gke` |
+| Routing | one Ingress per app, merged by Traefik | one Gateway, and an HTTPRoute per app |
 | Database volume | `local-path` | persistent disk from the default storage class |
 
-- GKE creates a separate load balancer, with its own IP, for every Ingress. To serve
-  `/` and `/pingpong` from one address, both paths are in `log-output-ingress`.
+- The Gateway ([gateway/gateway.yaml](gateway/gateway.yaml)) is the load balancer with its
+  IP. Each app attaches its own `route.yaml` to it: `/` goes to log-output and
+  `/pingpong` to ping-pong, because the longest matching prefix wins (3.3).
 - The load balancer checks each Service with `GET /` and sends traffic only if it
   answers 200, so ping-pong answers `ok` there since 3.2, without counting it.
 - log-output's `/` asks ping-pong for the count, so it is unhealthy while ping-pong is down.
-- In 3.1 ping-pong had a `LoadBalancer` Service instead (release `3.1`).
+- Earlier releases exposed the apps with a `LoadBalancer` Service (`3.1`) and with one
+  Ingress for both apps and `NodePort` Services (`3.2`).
 
 ```sh
 make gke-setup            # once: APIs, image registry, push and pull access
 make gke-cluster          # create the cluster
 make gke-ping-deploy      # push the image, deploy ping-pong and Postgres
-make gke-log-deploy       # push the images, deploy log-output and the Ingress, wait for its IP
-make gke-open             # curl http://<ingress IP>/ and /pingpong
+make gke-log-deploy       # push the images, deploy log-output and the Gateway, wait for its IP
+make gke-open             # curl http://<gateway IP>/ and /pingpong
 ```
 
-After the Ingress gets its IP, it takes some more minutes until the load balancer
+After the Gateway gets its IP, it takes some more minutes until the load balancer
 answers; until then expect 404, 502 or no connection.
+
+A cluster created before 3.3 needs the Gateway API turned on, and its old Ingress, which
+is a second load balancer, deleted:
+
+```sh
+make gke-gateway-api
+kubectl delete -n exercises ingress/log-output-ingress
+```
 
 It costs money while it runs. Delete the namespace first, so that the load balancer
 and the database disk go too:
@@ -463,5 +473,5 @@ Deleting a disk also deletes the data on it:
 ```sh
 make gke-disk-delete DISK=<name>   # a disk, usually pvc-<uuid>
 make gke-lb-delete LB=<name>       # a load balancer's forwarding rule
-make gke-lb-delete LB=<name> LB_SCOPE=--global   # if its REGION is empty (from an Ingress)
+make gke-lb-delete LB=<name> LB_SCOPE=--global   # if its REGION is empty (from a Gateway)
 ```

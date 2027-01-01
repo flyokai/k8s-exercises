@@ -1,0 +1,18 @@
+# Same Gateway as log-output-route, which has "/": the longest matching prefix
+# wins (exercise 3.3).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: exercises
+  name: ping-pong-route
+spec:
+  parentRefs:
+    - name: exercises-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /pingpong
+      backendRefs:
+        - name: ping-pong-svc
+          port: 2346

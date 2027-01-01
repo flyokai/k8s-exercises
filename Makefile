@@ -34,7 +34,7 @@ MAX_TODO_LENGTH ?= 140
 	reminder-run reminder-build reminder-import reminder-deploy reminder-now reminder-logs reminder-delete \
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
-	gke-setup gke-cluster gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-log-deploy gke-open gke-ping-delete
+	gke-setup gke-cluster gke-gateway-api gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-gateway gke-log-deploy gke-open gke-ping-delete
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -284,7 +284,11 @@ gke-setup:          ## once per project: enable the APIs, create the image regis
 
 gke-cluster:        ## create the cluster (takes minutes) and its kubectl context
 	$(GCLOUD) container clusters create $(GKE_CLUSTER) --zone $(GKE_ZONE) \
-		--num-nodes $(GKE_NODES) --machine-type e2-small --disk-size 32
+		--num-nodes $(GKE_NODES) --machine-type e2-small --disk-size 32 \
+		--gateway-api standard
+
+gke-gateway-api:    ## turn on the Gateway API in a cluster created without it (takes minutes)
+	$(GCLOUD) container clusters update $(GKE_CLUSTER) --zone $(GKE_ZONE) --gateway-api standard
 
 gke-credentials:    ## recreate the kubectl context of an existing cluster (gke-cluster already creates it)
 	$(GCLOUD) container clusters get-credentials $(GKE_CLUSTER) --zone $(GKE_ZONE)
@@ -300,7 +304,7 @@ gke-disk-delete:    ## delete a leftover disk for good: make gke-disk-delete DIS
 	@test -n "$(DISK)" || { echo "usage: make gke-disk-delete DISK=<name>"; exit 1; }
 	$(GCLOUD) compute disks delete $(DISK) --zone $(GKE_ZONE)
 
-# A Service's load balancer is regional, an Ingress's is global (no REGION in gke-leftovers).
+# A Service's load balancer is regional, a Gateway's is global (no REGION in gke-leftovers).
 LB_SCOPE ?= --region $(GKE_REGION)
 gke-lb-delete:      ## delete a leftover load balancer: make gke-lb-delete LB=<name from gke-leftovers> [LB_SCOPE=--global]
 	@test -n "$(LB)" || { echo "usage: make gke-lb-delete LB=<name> [LB_SCOPE=--global]"; exit 1; }
@@ -316,7 +320,7 @@ gke-log-push: log-build
 	docker push $(GKE_REGISTRY)/log-output-writer:$(LOG_TAG)
 	docker push $(GKE_REGISTRY)/log-output-reader:$(LOG_TAG)
 
-gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres; the Ingress comes with gke-log-deploy
+gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres; the Gateway comes with gke-log-deploy
 	$(GKE_KUBECTL) apply -f namespaces/exercises.yaml
 	@$(GKE_EX_KUBECTL) get secret ping-pong-db >/dev/null 2>&1 || \
 		$(GKE_EX_KUBECTL) create secret generic ping-pong-db --from-literal=PGPASSWORD=$$(openssl rand -hex 24)
@@ -324,15 +328,19 @@ gke-ping-deploy: gke-ping-push  ## ping-pong + Postgres; the Ingress comes with 
 	$(GKE_EX_KUBECTL) rollout status statefulset/ping-pong-db
 	$(GKE_EX_KUBECTL) rollout status deployment/ping-pong-dep
 
-gke-log-deploy: gke-log-push  ## log-output + the Ingress of both apps; run gke-ping-deploy first
+gke-gateway:        ## the load balancer both apps attach their HTTPRoute to (3.3)
+	$(GKE_KUBECTL) apply -f namespaces/exercises.yaml
+	$(GKE_EX_KUBECTL) apply -f gateway/
+
+gke-log-deploy: gke-log-push gke-gateway  ## log-output + the Gateway of both apps; run gke-ping-deploy first
 	$(GKE_EX_KUBECTL) apply -k log-output/gke/
 	$(GKE_EX_KUBECTL) rollout status deployment/log-output-dep
-	$(GKE_EX_KUBECTL) wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' ingress/log-output-ingress --timeout=10m
+	$(GKE_EX_KUBECTL) wait --for=condition=Programmed gateway/exercises-gateway --timeout=10m
 
 # The load balancer needs some minutes after it gets its IP; until then it
 # answers 404 or 502, or not at all.
-gke-open:           ## curl / and /pingpong through the Ingress
-	@ip=$$($(GKE_EX_KUBECTL) get ingress log-output-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}'); \
+gke-open:           ## curl / and /pingpong through the Gateway
+	@ip=$$($(GKE_EX_KUBECTL) get gateway exercises-gateway -o jsonpath='{.status.addresses[0].value}'); \
 	for path in / /pingpong; do \
 		echo "http://$$ip$$path"; curl -sS --fail -m 10 "http://$$ip$$path" || exit 1; \
 	done

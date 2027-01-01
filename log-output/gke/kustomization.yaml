@@ -1,9 +1,10 @@
-# log-output on Google Kubernetes Engine (exercise 3.2): the k3d manifests with
+# log-output on Google Kubernetes Engine (exercises 3.2, 3.3): the k3d manifests with
 # the parts that depend on the cluster replaced.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../manifests
+  - route.yaml
 images:
   # GKE nodes pull from Artifact Registry; `make gke-log-push` puts the images there.
   - name: log-output-writer
@@ -11,30 +12,11 @@ images:
   - name: log-output-reader
     newName: europe-north1-docker.pkg.dev/fly-k8s-mooc/k8s-exercises/log-output-reader
 patches:
-  # GKE's Ingress needs a NodePort Service.
-  - target:
-      kind: Service
-      name: log-output-svc
-    patch: |
-      - op: replace
-        path: /spec/type
-        value: NodePort
-  # GKE creates one load balancer per Ingress and doesn't merge their rules, so
-  # this Ingress routes to ping-pong too. Without a class, GKE's own controller
-  # handles it.
-  - target:
+  # Replaced by route.yaml (exercise 3.3).
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
       kind: Ingress
-      name: log-output-ingress
-    patch: |
-      - op: remove
-        path: /spec/ingressClassName
-      - op: add
-        path: /spec/rules/0/http/paths/-
-        value:
-          path: /pingpong
-          pathType: Prefix
-          backend:
-            service:
-              name: ping-pong-svc
-              port:
-                number: 2346
+      metadata:
+        namespace: exercises
+        name: log-output-ingress
