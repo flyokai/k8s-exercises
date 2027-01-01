@@ -36,7 +36,7 @@ MAX_TODO_LENGTH ?= 140
 	monitoring-deploy monitoring-status grafana-forward monitoring-delete \
 	ping-run ping-build ping-import ping-secret ping-deploy ping-restart ping-logs ping-open ping-delete \
 	gke-setup gke-cluster gke-gateway-api gke-credentials gke-cluster-delete gke-leftovers gke-disk-delete gke-lb-delete gke-ping-push gke-ping-deploy gke-log-push gke-gateway gke-log-deploy gke-open gke-ping-delete \
-	gke-project-push gke-project-deploy gke-project-open gke-project-delete
+	gke-project-push gke-project-deploy gke-project-open gke-project-delete gke-github-setup
 
 ## Cluster ---------------------------------------------------------------
 cluster:            ## create k3d cluster with 2 agents (no-op if it exists)
@@ -264,7 +264,7 @@ ping-open:          ## curl /pingpong through the Traefik ingress (exercise 1.9)
 ping-delete:        ## the Secret and the database volume stay
 	$(EX_KUBECTL) delete -k ping-pong/manifests/ --ignore-not-found
 
-## Google Kubernetes Engine (exercises 3.1-3.5) --------------------------
+## Google Kubernetes Engine (exercises 3.1-3.6) --------------------------
 # The cluster, its disks and its load balancers cost money: run gke-ping-delete,
 # gke-project-delete and gke-cluster-delete when done. Every command names the project and the
 # context, so the current gcloud project and kubectl context don't matter.
@@ -373,6 +373,31 @@ gke-project-deploy: gke-project-push  ## todo-app, todo-backend, todo-reminder, 
 	$(GKE_PROJECT_KUBECTL) rollout status deployment/todo-backend-dep
 	$(GKE_PROJECT_KUBECTL) rollout status deployment/todo-app-dep
 	$(GKE_PROJECT_KUBECTL) wait --for=condition=Programmed gateway/project-gateway --timeout=10m
+
+# Workload identity federation: GitHub signs a token for each workflow run, and Google
+# Cloud accepts it only from GITHUB_REPO. The same names are in .github/workflows/project.yaml.
+GITHUB_REPO ?= flyokai/k8s-exercises
+GITHUB_SA := github-actions-sa@$(GKE_PROJECT).iam.gserviceaccount.com
+gke-github-setup:   ## once per project, after gke-setup: let GitHub Actions push images and deploy, without keys (3.6)
+	$(GCLOUD) services enable iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+	$(GCLOUD) iam service-accounts describe $(GITHUB_SA) >/dev/null 2>&1 || \
+		$(GCLOUD) iam service-accounts create github-actions-sa --display-name "GitHub Actions SA"
+	$(GCLOUD) iam workload-identity-pools describe github-pool --location global >/dev/null 2>&1 || \
+		$(GCLOUD) iam workload-identity-pools create github-pool --location global --display-name "GitHub Actions Pool"
+	$(GCLOUD) iam workload-identity-pools providers describe github-provider \
+			--workload-identity-pool github-pool --location global >/dev/null 2>&1 || \
+		$(GCLOUD) iam workload-identity-pools providers create-oidc github-provider \
+			--workload-identity-pool github-pool --location global --display-name "GitHub provider" \
+			--issuer-uri https://token.actions.githubusercontent.com \
+			--attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+			--attribute-condition "assertion.repository=='$(GITHUB_REPO)'"
+	$(GCLOUD) artifacts repositories add-iam-policy-binding k8s-exercises --location $(GKE_REGION) \
+		--member serviceAccount:$(GITHUB_SA) --role roles/artifactregistry.writer
+	$(GCLOUD) projects add-iam-policy-binding $(GKE_PROJECT) --condition None \
+		--member serviceAccount:$(GITHUB_SA) --role roles/container.developer
+	number=$$($(GCLOUD) projects describe $(GKE_PROJECT) --format='value(projectNumber)') && \
+		$(GCLOUD) iam service-accounts add-iam-policy-binding $(GITHUB_SA) --role roles/iam.workloadIdentityUser \
+			--member "principalSet://iam.googleapis.com/projects/$$number/locations/global/workloadIdentityPools/github-pool/attribute.repository/$(GITHUB_REPO)"
 
 gke-project-open:   ## print the project's URL and check that it answers
 	@ip=$$($(GKE_PROJECT_KUBECTL) get gateway project-gateway -o jsonpath='{.status.addresses[0].value}'); \

@@ -38,6 +38,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 3.3 To the Gateway | [gateway](gateway), [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.3` |
 | 3.4 Rewritten routing | [ping-pong](ping-pong), [ping-pong/gke](ping-pong/gke) | `3.4` |
 | 3.5 The project, step 14 | [project](project), [todo-app](todo-app), [todo-backend](todo-backend), [todo-reminder](todo-reminder) | `3.5` |
+| 3.6 The project, step 15 | [.github/workflows/project.yaml](.github/workflows/project.yaml) | `3.6` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -196,6 +197,25 @@ make gke-project-delete       # delete the namespace, with its load balancer and
   strategy is `Recreate`, because the disk can only be attached to one node at a time.
 - The route publishes only `/`, `/image` and `/todos`, so `POST /shutdown` can't be
   reached from the internet. The page has no login: anyone with the IP can add todos.
+
+### Automatic deployment (3.6)
+
+[.github/workflows/project.yaml](.github/workflows/project.yaml) runs on every push to
+`main` that changes the project. It builds the three images, pushes them tagged
+`main-<commit>`, sets those tags in `project/gke` with `kustomize edit set image`, applies
+the result and waits for the rollout.
+
+```sh
+make gke-github-setup         # once: allow this repository's workflows to push and deploy
+make gke-cluster              # the workflow needs the cluster, and fails without it
+```
+
+- No key or GitHub secret is stored: GitHub signs a token for each run, and Google Cloud
+  exchanges it for a short-lived one, only for this repository.
+- Its service account can push to the `k8s-exercises` registry and change objects in the
+  clusters, but not create or delete clusters.
+- The readiness probe of todo-app makes the rollout, and so the workflow, fail if the
+  new version doesn't answer.
 
 ## todo-app
 

@@ -1,0 +1,94 @@
+# Deploys the project to GKE on every push to main that changes it (exercise 3.6).
+# `make gke-github-setup` lets this repository sign in to Google Cloud, so there is no
+# key to store; the names below are identifiers, not secrets.
+name: Deploy the project
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/project.yaml
+      - go.mod
+      - go.sum
+      - internal/**
+      - namespaces/project.yaml
+      - project/gke/**
+      - todo-app/**
+      - todo-backend/**
+      - todo-reminder/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # the GitHub token that is exchanged for a Google Cloud one
+
+# One deployment at a time; a running one is never interrupted.
+concurrency:
+  group: deploy-project
+
+env:
+  PROJECT_ID: fly-k8s-mooc
+  GKE_CLUSTER: dwk-cluster
+  GKE_ZONE: europe-north1-b
+  REGISTRY: europe-north1-docker.pkg.dev
+  REPOSITORY: k8s-exercises
+  SERVICE_ACCOUNT: github-actions-sa@fly-k8s-mooc.iam.gserviceaccount.com
+  WORKLOAD_IDENTITY_PROVIDER: projects/846078573665/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+  IMAGES: todo-app todo-backend todo-reminder
+  TAG: ${{ github.ref_name }}-${{ github.sha }}
+
+jobs:
+  build-publish-deploy:
+    name: Build, publish and deploy
+    if: github.ref == 'refs/heads/main'   # workflow_dispatch can be started on any branch
+    runs-on: ubuntu-24.04                 # comes with docker, kubectl and kustomize
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Let docker push to Artifact Registry
+        run: gcloud --quiet auth configure-docker "$REGISTRY"
+
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ env.GKE_CLUSTER }}
+          project_id: ${{ env.PROJECT_ID }}
+          location: ${{ env.GKE_ZONE }}
+
+      - name: Build
+        run: |
+          for image in $IMAGES; do
+            docker build -f "$image/Dockerfile" -t "$REGISTRY/$PROJECT_ID/$REPOSITORY/$image:$TAG" .
+          done
+
+      - name: Publish
+        run: |
+          for image in $IMAGES; do
+            docker push "$REGISTRY/$PROJECT_ID/$REPOSITORY/$image:$TAG"
+          done
+
+      # The password is generated on the first deployment and then stays in the cluster.
+      - name: Create the namespace and the database Secret
+        run: |
+          kubectl apply -f namespaces/project.yaml
+          kubectl get secret todo-backend-db -n project >/dev/null 2>&1 ||
+            kubectl create secret generic todo-backend-db -n project --from-literal=PGPASSWORD="$(openssl rand -hex 24)"
+
+      - name: Deploy
+        run: |
+          cd project/gke
+          for image in $IMAGES; do
+            kustomize edit set image "$image=$REGISTRY/$PROJECT_ID/$REPOSITORY/$image:$TAG"
+          done
+          kustomize build . | kubectl apply -f -
+          kubectl rollout status statefulset/todo-backend-db -n project --timeout=5m
+          kubectl rollout status deployment/todo-backend-dep -n project --timeout=5m
+          kubectl rollout status deployment/todo-app-dep -n project --timeout=5m
+          kubectl get gateway,pods -n project -o wide
