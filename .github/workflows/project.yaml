@@ -1,11 +1,13 @@
-# Deploys the project to GKE on every push to main that changes it (exercise 3.6).
+# Deploys the project to GKE on every push that changes it (exercise 3.6). Each branch gets
+# its own environment: main the namespace project, any other branch the namespace named
+# after it (exercise 3.7).
 # `make gke-github-setup` lets this repository sign in to Google Cloud, so there is no
 # key to store; the names below are identifiers, not secrets.
 name: Deploy the project
 
 on:
   push:
-    branches: [main]
+    branches: ['**']   # every branch, but no tags
     paths:
       - .github/workflows/project.yaml
       - go.mod
@@ -22,9 +24,9 @@ permissions:
   contents: read
   id-token: write   # the GitHub token that is exchanged for a Google Cloud one
 
-# One deployment at a time; a running one is never interrupted.
+# One deployment at a time per branch; a running one is never interrupted.
 concurrency:
-  group: deploy-project
+  group: project-${{ github.ref_name }}
 
 env:
   PROJECT_ID: fly-k8s-mooc
@@ -35,13 +37,15 @@ env:
   SERVICE_ACCOUNT: github-actions-sa@fly-k8s-mooc.iam.gserviceaccount.com
   WORKLOAD_IDENTITY_PROVIDER: projects/846078573665/locations/global/workloadIdentityPools/github-pool/providers/github-provider
   IMAGES: todo-app todo-backend todo-reminder
+  BRANCH: ${{ github.ref_name }}
+  NAMESPACE: ${{ github.ref_name == 'main' && 'project' || github.ref_name }}
   TAG: ${{ github.ref_name }}-${{ github.sha }}
 
 jobs:
   build-publish-deploy:
     name: Build, publish and deploy
-    if: github.ref == 'refs/heads/main'   # workflow_dispatch can be started on any branch
-    runs-on: ubuntu-24.04                 # comes with docker, kubectl and kustomize
+    if: github.ref_type == 'branch'   # workflow_dispatch can be started on a tag too
+    runs-on: ubuntu-24.04             # comes with docker, kubectl and kustomize
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -74,21 +78,34 @@ jobs:
             docker push "$REGISTRY/$PROJECT_ID/$REPOSITORY/$image:$TAG"
           done
 
-      # The password is generated on the first deployment and then stays in the cluster.
-      - name: Create the namespace and the database Secret
+      # A branch only gets a namespace that was created for it, which the label records:
+      # a branch called "project" or "kube-system" fails here instead of taking it over.
+      - name: Create the namespace
         run: |
-          kubectl apply -f namespaces/project.yaml
-          kubectl get secret todo-backend-db -n project >/dev/null 2>&1 ||
-            kubectl create secret generic todo-backend-db -n project --from-literal=PGPASSWORD="$(openssl rand -hex 24)"
+          if [ "$BRANCH" = main ]; then
+            kubectl apply -f namespaces/project.yaml
+          elif [ -z "$(kubectl get namespace -l "project-branch=$BRANCH" -o name)" ]; then
+            kubectl create namespace "$NAMESPACE"
+            kubectl label namespace "$NAMESPACE" "project-branch=$BRANCH"
+          fi
+          kubectl config set-context --current --namespace="$NAMESPACE"
+
+      # The password is generated on the first deployment and then stays in the cluster.
+      - name: Create the database Secret
+        run: |
+          kubectl get secret todo-backend-db >/dev/null 2>&1 ||
+            kubectl create secret generic todo-backend-db --from-literal=PGPASSWORD="$(openssl rand -hex 24)"
 
       - name: Deploy
         run: |
           cd project/gke
+          kustomize edit set namespace "$NAMESPACE"
           for image in $IMAGES; do
             kustomize edit set image "$image=$REGISTRY/$PROJECT_ID/$REPOSITORY/$image:$TAG"
           done
           kustomize build . | kubectl apply -f -
-          kubectl rollout status statefulset/todo-backend-db -n project --timeout=5m
-          kubectl rollout status deployment/todo-backend-dep -n project --timeout=5m
-          kubectl rollout status deployment/todo-app-dep -n project --timeout=5m
-          kubectl get gateway,pods -n project -o wide
+          kubectl rollout status statefulset/todo-backend-db --timeout=5m
+          kubectl rollout status deployment/todo-backend-dep --timeout=5m
+          kubectl rollout status deployment/todo-app-dep --timeout=5m
+          kubectl wait --for=condition=Programmed gateway/project-gateway --timeout=10m
+          kubectl get gateway,pods -o wide

@@ -39,6 +39,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 3.4 Rewritten routing | [ping-pong](ping-pong), [ping-pong/gke](ping-pong/gke) | `3.4` |
 | 3.5 The project, step 14 | [project](project), [todo-app](todo-app), [todo-backend](todo-backend), [todo-reminder](todo-reminder) | `3.5` |
 | 3.6 The project, step 15 | [.github/workflows/project.yaml](.github/workflows/project.yaml) | `3.6` |
+| 3.7 The project, step 16 | [.github/workflows/project.yaml](.github/workflows/project.yaml) | `3.7` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -200,9 +201,9 @@ make gke-project-delete       # delete the namespace, with its load balancer and
 
 ### Automatic deployment (3.6)
 
-[.github/workflows/project.yaml](.github/workflows/project.yaml) runs on every push to
-`main` that changes the project. It builds the three images, pushes them tagged
-`main-<commit>`, sets those tags in `project/gke` with `kustomize edit set image`, applies
+[.github/workflows/project.yaml](.github/workflows/project.yaml) runs on every push
+that changes the project. It builds the three images, pushes them tagged
+`<branch>-<commit>`, sets those tags in `project/gke` with `kustomize edit set image`, applies
 the result and waits for the rollout.
 
 ```sh
@@ -216,6 +217,25 @@ make gke-cluster              # the workflow needs the cluster, and fails withou
   clusters, but not create or delete clusters.
 - The readiness probe of todo-app makes the rollout, and so the workflow, fail if the
   new version doesn't answer.
+
+### An environment for each branch (3.7)
+
+`main` is deployed to the namespace `project`, and every other branch to a namespace named
+after it, with its own database, disks, Gateway and IP. So the branch name has to be a valid
+namespace name: `new-page`, not `feature/new_page`.
+
+```sh
+git switch -c new-page        # change something in the project, commit, then
+git push -u origin new-page   # creates the environment
+kubectl get gateway -n new-page               # its IP
+kubectl get namespaces -L project-branch      # all environments
+```
+
+- A branch that doesn't change the project gets no environment, unless the workflow is
+  started by hand for it.
+- The workflow labels the namespaces it creates with `project-branch`, and refuses to
+  deploy a branch to an existing namespace without it, such as `exercises`.
+- Each environment costs money for its load balancer and two disks.
 
 ## todo-app
 
