@@ -40,6 +40,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 3.5 The project, step 14 | [project](project), [todo-app](todo-app), [todo-backend](todo-backend), [todo-reminder](todo-reminder) | `3.5` |
 | 3.6 The project, step 15 | [.github/workflows/project.yaml](.github/workflows/project.yaml) | `3.6` |
 | 3.7 The project, step 16 | [.github/workflows/project.yaml](.github/workflows/project.yaml) | `3.7` |
+| 3.8 The project, step 17 | [.github/workflows/project-delete.yaml](.github/workflows/project-delete.yaml) | `3.8` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -218,7 +219,7 @@ make gke-cluster              # the workflow needs the cluster, and fails withou
 - The readiness probe of todo-app makes the rollout, and so the workflow, fail if the
   new version doesn't answer.
 
-### An environment for each branch (3.7)
+### An environment for each branch (3.7, 3.8)
 
 `main` is deployed to the namespace `project`, and every other branch to a namespace named
 after it, with its own database, disks, Gateway and IP. So the branch name has to be a valid
@@ -229,13 +230,18 @@ git switch -c new-page        # change something in the project, commit, then
 git push -u origin new-page   # creates the environment
 kubectl get gateway -n new-page               # its IP
 kubectl get namespaces -L project-branch      # all environments
+git push origin --delete new-page             # deletes the environment
 ```
 
 - A branch that doesn't change the project gets no environment, unless the workflow is
   started by hand for it.
 - The workflow labels the namespaces it creates with `project-branch`, and refuses to
   deploy a branch to an existing namespace without it, such as `exercises`.
-- Each environment costs money for its load balancer and two disks.
+- [project-delete.yaml](.github/workflows/project-delete.yaml) deletes the namespace with
+  that label when the branch is deleted, and with it the data, the disks and the load
+  balancer. The images stay in the registry.
+- Each environment costs money for its load balancer and two disks. Delete the branches
+  before `make gke-cluster-delete`, or those are left behind.
 
 ## todo-app
 

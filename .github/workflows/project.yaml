@@ -1,6 +1,6 @@
 # Deploys the project to GKE on every push that changes it (exercise 3.6). Each branch gets
 # its own environment: main the namespace project, any other branch the namespace named
-# after it (exercise 3.7).
+# after it (exercise 3.7). project-delete.yaml deletes it together with the branch.
 # `make gke-github-setup` lets this repository sign in to Google Cloud, so there is no
 # key to store; the names below are identifiers, not secrets.
 name: Deploy the project
@@ -25,6 +25,7 @@ permissions:
   id-token: write   # the GitHub token that is exchanged for a Google Cloud one
 
 # One deployment at a time per branch; a running one is never interrupted.
+# project-delete.yaml uses the same group, so it waits for a running deployment.
 concurrency:
   group: project-${{ github.ref_name }}
 
