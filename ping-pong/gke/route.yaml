@@ -1,5 +1,5 @@
 # Same Gateway as log-output-route, which has "/": the longest matching prefix
-# wins (exercise 3.3).
+# wins (exercise 3.3). The app serves / and doesn't know about /pingpong (exercise 3.4).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -13,6 +13,12 @@ spec:
         - path:
             type: PathPrefix
             value: /pingpong
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - name: ping-pong-svc
           port: 2346

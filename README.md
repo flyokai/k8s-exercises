@@ -36,6 +36,7 @@ registry), so manifests use fixed non-`latest` tags with `imagePullPolicy: IfNot
 | 3.1 Pingpong GKE | [ping-pong/gke](ping-pong/gke) | `3.1` |
 | 3.2 Back to Ingress | [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.2` |
 | 3.3 To the Gateway | [gateway](gateway), [log-output/gke](log-output/gke), [ping-pong/gke](ping-pong/gke) | `3.3` |
+| 3.4 Rewritten routing | [ping-pong](ping-pong), [ping-pong/gke](ping-pong/gke) | `3.4` |
 
 ## Namespaces (2.3, 2.4)
 
@@ -367,12 +368,13 @@ make reminder-logs
 
 ## ping-pong
 
-`GET /pingpong` returns `pong N`, where `N` counts the requests answered so
-far, starting at `0`. The port comes from the `PORT` env var (default `3000`).
+`GET /` returns `pong N`, where `N` counts the requests answered so
+far, starting at `0`. In the cluster it is published under `/pingpong`, and the path is
+rewritten to `/` on the way, so the app doesn't know about it (3.4). The port comes from the `PORT` env var (default `3000`).
 
 `GET /pings` returns the number of pongs so far as plain text, without
-increasing it. log-output calls it through the Service (2.1). The Ingress does
-not route it, so it is only reachable inside the cluster.
+increasing it. log-output calls it through the Service (2.1). Since 3.4 the
+rewrite also makes it reachable from outside, as `/pingpong/pings`.
 
 The count is kept in Postgres since 2.7, so it survives restarts.
 
@@ -417,9 +419,10 @@ kubectl create secret generic ping-pong-db -n exercises --from-literal=PGPASSWOR
 `ping-pong-ingress` ([ping-pong/manifests/ingress.yaml](ping-pong/manifests/ingress.yaml))
 routes `/pingpong` to it, while `log-output-ingress` owns `/` on the same default
 host. Traefik merges the rules of both Ingresses and picks the longest matching
-prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
+prefix. The Middleware `ping-pong-strip-prefix` in the same file removes `/pingpong` from
+the path before the request reaches the app (3.4).
 
-## Google Kubernetes Engine (3.1–3.3)
+## Google Kubernetes Engine (3.1–3.4)
 
 [ping-pong/gke](ping-pong/gke/kustomization.yaml) and
 [log-output/gke](log-output/gke/kustomization.yaml) are kustomize overlays on the
@@ -429,13 +432,15 @@ prefix. It forwards the path unchanged, so the app serves `/pingpong` itself.
 |---|---|---|
 | Images | `k3d image import` | pulled from Artifact Registry |
 | Routing | one Ingress per app, merged by Traefik | one Gateway, and an HTTPRoute per app |
+| `/pingpong` → `/` | Traefik Middleware | `URLRewrite` filter in the HTTPRoute |
 | Database volume | `local-path` | persistent disk from the default storage class |
 
 - The Gateway ([gateway/gateway.yaml](gateway/gateway.yaml)) is the load balancer with its
   IP. Each app attaches its own `route.yaml` to it: `/` goes to log-output and
   `/pingpong` to ping-pong, because the longest matching prefix wins (3.3).
-- The load balancer checks each Service with `GET /` and sends traffic only if it
-  answers 200, so ping-pong answers `ok` there since 3.2, without counting it.
+- The load balancer sends traffic to a Service only if its health check answers 200. By
+  default it asks for `/`, which would increase ping-pong's count since 3.4, so
+  [ping-pong/gke/healthcheck.yaml](ping-pong/gke/healthcheck.yaml) points it to `/healthz`.
 - log-output's `/` asks ping-pong for the count, so it is unhealthy while ping-pong is down.
 - Earlier releases exposed the apps with a `LoadBalancer` Service (`3.1`) and with one
   Ingress for both apps and `NodePort` Services (`3.2`).

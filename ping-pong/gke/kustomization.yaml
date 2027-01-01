@@ -1,10 +1,11 @@
-# ping-pong on Google Kubernetes Engine (exercises 3.1-3.3): the k3d manifests with
+# ping-pong on Google Kubernetes Engine (exercises 3.1-3.4): the k3d manifests with
 # the parts that depend on the cluster replaced.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../manifests
   - route.yaml
+  - healthcheck.yaml
 images:
   # GKE nodes pull from Artifact Registry; `make gke-ping-push` puts the image there.
   - name: ping-pong
@@ -18,6 +19,14 @@ patches:
       metadata:
         namespace: exercises
         name: ping-pong-ingress
+  # Traefik's path rewrite; on GKE the HTTPRoute does it (exercise 3.4).
+  - patch: |
+      $patch: delete
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        namespace: exercises
+        name: ping-pong-strip-prefix
   # No storage class: GKE provisions a persistent disk with its default one.
   - target:
       kind: StatefulSet

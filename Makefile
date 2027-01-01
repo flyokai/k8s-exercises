@@ -6,7 +6,7 @@ LOG_TAG  ?= 2.5
 TODO_TAG ?= 2.6
 BACKEND_TAG ?= 2.10
 REMINDER_TAG ?= 2.9
-PING_TAG ?= 3.2
+PING_TAG ?= 3.4
 TODO_PORT ?= 3000
 KUBECTL  := kubectl --context k3d-$(CLUSTER)
 # Namespace of log-output and ping-pong (exercise 2.3); the manifests set it too.

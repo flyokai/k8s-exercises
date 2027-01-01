@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: ping-pong
-          image: ping-pong:3.2
+          image: ping-pong:3.4
           # Image is loaded into the k3d nodes with `k3d image import`, not pulled from a registry.
           imagePullPolicy: IfNotPresent
           # PG* variables of the database (exercise 2.7).
